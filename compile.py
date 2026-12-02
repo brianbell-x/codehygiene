@@ -133,7 +133,7 @@ Z_IN_DOC, Z_IN_PAREN, Z_PREV_COMMENT, Z_STEP_IN = 39, 40, 41, 42
     Z_SMOOTH_NEST_2SP, Z_SMOOTH_LADDER, Z_SMOOTH_WALL, Z_SMOOTH_COMM_CODE,
 ) = range(77, 84)
 (
-    Z_ISS_NESTING, Z_ISS_LAYOUT, Z_ISS_CLONE, Z_ISS_LADDER, Z_ISS_COMMENT, Z_PACKED_HEADER_VETO,
+    Z_ISS_NESTING, Z_ISS_LAYOUT, Z_ISS_CLONE, Z_ISS_LADDER, Z_ISS_COMMENT, Z_PACKED_HEADER_MARGIN,
 ) = range(84, 90)
 N_LMLP2 = 90
 SKETCH_DIM = 40
@@ -720,6 +720,10 @@ def _build_conv3_bank(
         ("code_lbrk", [(1, HC_LBRK)], [], True, False),
         ("code_rbrk", [(1, HC_RBRK)], [], True, False),
         ("func_call", [(0, HC_ID), (1, HC_LP)], [], True, False),
+        (
+            "top_spaced_lparen",
+            [(0, HC_ID), (1, HC_SPACE), (2, HC_LP)], [(1, HC_IN_GRP)], True, False,
+        ),
         ("chain_call", [(0, HC_RP), (1, HC_DOT), (2, HC_ID)], [], True, False),
         ("chain_idx", [(0, HC_RBRK), (1, HC_DOT), (2, HC_ID)], [], True, False),
         ("spaced_ternary", [(0, HC_SPACE), (1, HC_QM), (2, HC_SPACE)], [], True, False),
@@ -982,6 +986,7 @@ def _build_line_rules() -> list[LineRule]:
     ]
     unpacked_header = [("lbrace_code_eol", 4.0), ("top_semi", -4.0), ("rparen_stmt", -1.0)]
     packed_header_veto = 4.0
+    spaced_groups = [("top_spaced_lparen", 1.0)]
     stmt_ops = [
         ("spaced_assign", 1.2), ("colon_assign", 1.2), ("plus_assign", 1.2),
         ("minus_assign", 1.2), ("func_call", 1.0), ("inc_op", 1.0), ("dec_op", 1.0),
@@ -1098,9 +1103,11 @@ def _build_line_rules() -> list[LineRule]:
         ([("spaced_ternary", 1.0)], -1.2, Z_NESTED_TERNARY, 1.6),
         (packed_terms, -1.65, Z_PACKED_STMTS, 1.5),
         *clamp01(
-            unpacked_header, 1.0, Z_PACKED_HEADER_VETO,
+            unpacked_header, 1.0, Z_PACKED_HEADER_MARGIN,
             gain=packed_header_veto, cap=packed_header_veto,
         ),
+        (spaced_groups, -1.0, Z_PACKED_HEADER_MARGIN, -packed_header_veto),
+        (spaced_groups, -2.0, Z_PACKED_HEADER_MARGIN, packed_header_veto),
         ([("cols_ge96", 1.0)], -0.55, Z_OVER_96, 0.35),
         *clamp01([("cols_ge110", 1.0)], 0.80, Z_OVER_110, 0.55),
         ([("deep_group", 1.0)], -9.0, Z_DEEP_INLINE_GRP, 0.5),
@@ -1464,8 +1471,8 @@ def _build_ctx_mlp1(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndar
         cm1_b[[unit, unit + 1]] = [-thresh * slope, -thresh * slope - 1.0]
         cm1_2w[[unit, unit + 1], dst_z] = [1, -1]
 
-    cm1_w[Z_PACKED_STMTS, packed_veto_unit:] = 1
-    cm1_w[Z_PACKED_HEADER_VETO, packed_veto_unit] = -1
+    cm1_w[Z_PACKED_STMTS, packed_veto_unit] = -1
+    cm1_w[Z_PACKED_HEADER_MARGIN, packed_veto_unit:] = 1
     cm1_2w[packed_veto_unit:, Z_PACKED_STMTS] = [1, -1]
 
     trit_mats["cmlp1_w"], vecs_1d["cmlp1_s"], vecs_1d["cmlp1_b"] = cm1_w, cm1_s, cm1_b
