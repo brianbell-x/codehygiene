@@ -108,11 +108,12 @@ N_SQ_SAW = 128
 N_ML_GATE = N_DQ_SAW + N_SQ_SAW + 2
 N_PAREN_STEPS = 32
 N_PAREN_SUF = 2 * N_PAREN_STEPS
-SLASH_FENCE_SHORT_REACH = 3
-SLASH_FENCE_PAIR_REACH = 64
-ML_SLASH_FENCE_BLANK = N_PAREN_SUF + 4
-ML_SLASH_FENCE_TAP_START = ML_SLASH_FENCE_BLANK + 1
-N_LINE_CONV = ML_SLASH_FENCE_TAP_START + 2 * SLASH_FENCE_PAIR_REACH
+SLASH_FENCE_PAIR_REACH = 67
+SLASH_FENCE_TAP_REACH = SLASH_FENCE_PAIR_REACH + 2
+ML_SLASH_FENCE_PREV_CLOSE = N_PAREN_SUF + 4
+ML_SLASH_FENCE_NEXT_OPEN = ML_SLASH_FENCE_PREV_CLOSE + 1
+ML_SLASH_FENCE_TAP_START = ML_SLASH_FENCE_NEXT_OPEN + 1
+N_LINE_CONV = ML_SLASH_FENCE_TAP_START + 2 * SLASH_FENCE_TAP_REACH
 ML_HAS_NONSPACE, ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE, ML_SLASH_FENCE_ROW = range(7, 11)
 N_ML_IN = 11
 
@@ -818,7 +819,7 @@ def _build_conv3_bank(
     cur += 3
     _punct_filter(
         conv3_w, conv3_s, conv3_b, cur,
-        [(1, HC_FNS), (1, HC_HASH)], [(2, HC_ACT)], code=False,
+        [(1, HC_FNS), (1, HC_HASH)], [(0, HC_ACT), (2, HC_ACT)], code=False,
     )
     conv3_w[2, HC_SPACE, cur] = 1
     feat["slash_fence_row"] = (1, cur)
@@ -925,21 +926,23 @@ def _build_conv7_bank(
 
 
 def _wire_slash_fence_taps(weights: np.ndarray, biases: np.ndarray) -> None:
-    center = SLASH_FENCE_PAIR_REACH
-    markers = [ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE]
-    weights[center - 1 : center + 2 : 2, markers, ML_SLASH_FENCE_BLANK] = 1
-    weights[center, ML_HAS_NONSPACE, ML_SLASH_FENCE_BLANK] = -1
-
+    center = SLASH_FENCE_TAP_REACH
+    opener, closer = ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE
+    markers = [opener, closer]
+    weights[center - 1, closer, ML_SLASH_FENCE_PREV_CLOSE] = 1
+    weights[center + 1, opener, ML_SLASH_FENCE_NEXT_OPEN] = 1
     tap = ML_SLASH_FENCE_TAP_START
-    for distance in range(1, SLASH_FENCE_PAIR_REACH + 1):
+    for distance in range(1, SLASH_FENCE_TAP_REACH + 1):
         left, right = center - distance, center + distance
-        weights[left : center + 1, ML_SLASH_FENCE_ROW, tap] = 1
-        weights[left + 1 : center + 1, markers, tap] = -1
-        weights[left, ML_SLASH_FENCE_OPEN, tap] = 1
-        weights[center : right + 1, ML_SLASH_FENCE_ROW, tap + 1] = 1
-        weights[center:right, markers, tap + 1] = -1
-        weights[right, ML_SLASH_FENCE_CLOSE, tap + 1] = 1
-        biases[tap : tap + 2] = -(distance + 1)
+        weights[left:center, ML_SLASH_FENCE_ROW, tap] = 1
+        weights[left + 1 : center - 1, markers, tap] = -1
+        weights[center - 1, opener, tap] = -1
+        weights[left, opener, tap] = 1
+        weights[center + 1 : right + 1, ML_SLASH_FENCE_ROW, tap + 1] = 1
+        weights[center + 2 : right, markers, tap + 1] = -1
+        weights[center + 1, closer, tap + 1] = -1
+        weights[right, closer, tap + 1] = 1
+        biases[tap : tap + 2] = -distance
         tap += 2
 
 
@@ -988,7 +991,7 @@ def _build_multiline_gates(
     trit_mats["ml_gate_w"] = ml_gate_w
     vecs_1d["ml_gate_s"], vecs_1d["ml_gate_b"] = ml_gate_s, ml_gate_b
 
-    center = SLASH_FENCE_PAIR_REACH
+    center = SLASH_FENCE_TAP_REACH
     ml_paren_w = np.zeros((2 * center + 1, N_ML_IN, N_LINE_CONV), dtype=np.int8)
     ml_paren_s = np.ones((N_LINE_CONV,), dtype=np.float32)
     ml_paren_b = np.zeros((N_LINE_CONV,), dtype=np.float32)
@@ -1283,15 +1286,45 @@ def _wire_multiline_units(
     lm1_w[[off_par + N_PAREN_SUF + 2, off_par + N_PAREN_SUF + 3], u_si] = [1, -1]
     lm2_w[u_si, Z_STEP_IN] = 1
 
-    u_fence_near, u_fence_pair = cur_u + 6, cur_u + 7
+    cur_u += 6
+    return _wire_slash_fence_units(lm1_w, lm1_b, lm2_w, raw_idx, off_par, cur_u)
+
+
+def _wire_slash_fence_units(
+    lm1_w: np.ndarray,
+    lm1_b: np.ndarray,
+    lm2_w: np.ndarray,
+    raw_idx: dict[str, int],
+    off_par: int,
+    cur_u: int,
+) -> int:
+    inside, open_marker, close_marker, blank_before, blank_after = range(cur_u, cur_u + 5)
+    opener, closer = raw_idx["slash_fence_open"], raw_idx["slash_fence_close"]
+    row, active = raw_idx["slash_fence_row"], raw_idx["has_nonspace"]
+    prev_close = off_par + ML_SLASH_FENCE_PREV_CLOSE
+    next_open = off_par + ML_SLASH_FENCE_NEXT_OPEN
     first_tap = off_par + ML_SLASH_FENCE_TAP_START
-    lm1_w[first_tap:, u_fence_pair] = 1
-    lm1_b[u_fence_pair] = -1.0
-    lm1_w[first_tap : first_tap + 2 * SLASH_FENCE_SHORT_REACH, u_fence_near] = 1
-    lm1_w[off_par + ML_SLASH_FENCE_BLANK, u_fence_near] = 1
-    lm1_w[[raw_idx["slash_fence_open"], raw_idx["slash_fence_close"]], u_fence_near] = 1
-    lm2_w[[u_fence_near, u_fence_pair], Z_SLASH_FENCE_VETO] = 1
-    return cur_u + 8
+    inside_end = first_tap + 2 * SLASH_FENCE_PAIR_REACH
+    marker_end = inside_end + 2
+
+    lm1_w[first_tap:inside_end, inside] = 1
+    lm1_w[row, inside] = 1
+    lm1_w[[opener, closer, prev_close, next_open], inside] = -1
+    lm1_b[inside] = -2.0
+
+    lm1_w[first_tap + 1 : marker_end : 2, open_marker] = 1
+    lm1_w[first_tap:marker_end:2, close_marker] = 1
+    lm1_w[[opener, next_open], open_marker] = [1, -1]
+    lm1_w[[closer, prev_close], close_marker] = [1, -1]
+
+    lm1_w[first_tap + 1 :: 2, blank_before] = 1
+    lm1_w[first_tap::2, blank_after] = 1
+    lm1_w[[next_open, active], blank_before] = [1, -1]
+    lm1_w[[prev_close, active], blank_after] = [1, -1]
+    lm1_b[open_marker : blank_after + 1] = -1.0
+
+    lm2_w[inside : blank_after + 1, Z_SLASH_FENCE_VETO] = 1
+    return cur_u + 5
 
 
 def _build_block1(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndarray]) -> None:
@@ -1315,7 +1348,7 @@ def _build_block1(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndarra
 
     line_rules = _build_line_rules()
     prepared, unit_scale = _prepare_rule_merges(line_rules, feat)
-    n_lm1 = len(prepared) + 8
+    n_lm1 = len(prepared) + 11
     lm1_s = np.ones((n_lm1,), dtype=np.float32)
     lm1_b = np.zeros((n_lm1,), dtype=np.float32)
     lm2_w = np.zeros((n_lm1, N_LMLP2), dtype=np.int8)
@@ -1811,6 +1844,20 @@ _BUILTIN_SMOKE_PAIRS: tuple[tuple[str, str, str], ...] = (
             "    user_email = record.user_email.strip().lower()\n"
             "    return user_email\n"
         ),
+    ),
+    (
+        "comment_echo",
+        '# /// script\n# requires-python = ">=3.12"\n# dependencies = []\n# ///\nimport os\n',
+        (
+            '# /// script\n# requires-python = ">=3.12"\n# dependencies = []\n# ///\n'
+            "# x = compute(a, b)\n# y = compute(x, c)\n# return y + z\nimport os\n"
+        ),
+    ),
+    (
+        "comment_echo",
+        "import os\n",
+        "import os\n# /// Helpers\n# x = compute(a, b)\n# y = compute(x, c)\n"
+        "# return y + z\ndef f(a, b):\n    return a\n",
     ),
 )
 
