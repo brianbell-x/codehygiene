@@ -24,7 +24,7 @@ _LO_A, _LO_Z = 97, 122
 _UP_A, _UP_Z = 65, 90
 _DIG_0, _DIG_9 = 48, 57
 
-# Per-cell feature channels emitted by Block 0 (69 channels; synchronized with engine.js)
+# Per-cell feature channels emitted by Block 0 (71 channels; synchronized with engine.js)
 (
     HC_ACT, HC_COMM, HC_CODE, HC_CNS, HC_MNS, HC_IND, HC_FNS, HC_ODD,
     HC_M42, HC_M40, HC_D8, HC_D10, HC_D12, HC_G96, HC_G110, HC_ID,
@@ -38,11 +38,12 @@ HC_BN = 36
     HC_D16, HC_D20, HC_D24, HC_RAW_STR, HC_SPACE, HC_BANG, HC_LT,
     HC_GT, HC_PLUS, HC_MINUS, HC_STAR, HC_SLASH, HC_PCT, HC_IN_GRP,
     HC_DQ, HC_SQ, HC_BQ, HC_AMP, HC_PIPE, HC_DEEP_GRP, HC_HASH,
-) = range(41, 69)
-N_HC = 69
+    HC_SLASH_FENCE_OPEN, HC_SLASH_FENCE_CLOSE,
+) = range(41, 71)
+N_HC = 71
 _SH_HC_COLS = [*range(HC_BP, HC_BP + 5), *range(HC_BN, HC_BN + 5)]
 
-# Byte and column embedding layout inside Block 0 (52 channels)
+# Byte and column embedding layout inside Block 0 (57 channels)
 EMB_ACTIVE, EMB_NONSPACE, EMB_SPACE = 0, 1, 2
 EMB_LOWER, EMB_UPPER, EMB_DIGIT, EMB_IDENT, EMB_UND = 3, 4, 5, 6, 7
 (
@@ -57,8 +58,12 @@ EMB_LOWER, EMB_UPPER, EMB_DIGIT, EMB_IDENT, EMB_UND = 3, 4, 5, 6, 7
     EMB_COL_ODD, EMB_COL_MOD4_2, EMB_COL_IND4, EMB_COL_GE8,
     EMB_COL_GE10, EMB_COL_GE12, EMB_COL_GE16, EMB_COL_GE20, EMB_COL_GE24,
 ) = range(38, 47)
-EMB_SH_BITS = 47
-N_EMB = 52
+(
+    EMB_FENCE_HASH_COL, EMB_FENCE_SPACE_COL, EMB_FENCE_SLASH_COL,
+    EMB_FENCE_TYPE_COL, EMB_FENCE_CLOSE_COL,
+) = range(47, 52)
+EMB_SH_BITS = 52
+N_EMB = 57
 
 # Block 0 lexical pre-convolution, causal prefixes, and quote/comment/group gates
 (
@@ -68,6 +73,7 @@ N_EMB = 52
     PRE_VB_COMM, PRE_ZIG_RAW, PRE_BQUOTE, PRE_QUOTED_BQUOTE, PRE_EOL,
 ) = range(19)
 N_PRE = 19
+PRE_EOL_VALUE = float(2 * MAX_COLS)
 (
     C1_NONSPACE, C1_DQUOTES, C1_SQUOTES, C1_BLOCK_OPENS,
     C1_BQUOTES, C1_SP_BANG2, C1_MID_COMM, C1_IN_BCOMM, C1_GROUP_DEPTH,
@@ -86,12 +92,15 @@ G1_BQUOTE_SAW = G1_SQUOTE_SAW + N_QSAW
     G1_ACTIVE, G1_ACT_B, G1_MC_HI, G1_MC_LO, G1_BC_HI, G1_BC_LO,
     G1_B2_HI, G1_B2_LO, G1_GRP_HI, G1_GRP_LO, G1_DEEP_GRP,
 ) = range(G1_BQUOTE_SAW + N_QSAW, G1_BQUOTE_SAW + N_QSAW + 16)
-N_GATE1 = G1_DEEP_GRP + 1
+G1_FENCE_HASH_BAD, G1_FENCE_SPACE_BAD, G1_FENCE_SLASH_BAD, G1_FENCE_TYPE_BAD = range(
+    G1_DEEP_GRP + 1, G1_DEEP_GRP + 5,
+)
+N_GATE1 = G1_FENCE_TYPE_BAD + 1
 (
     C2_IN_COMMENT, C2_IN_LINE_COMM, C2_IN_COMM_B, C2_IN_COMM_C,
-    C2_IN_RAW_LINE, C2_EFF_LEN, C2_LEAD_VETO,
-) = range(7)
-N_PREF2 = 7
+    C2_IN_RAW_LINE, C2_EFF_LEN, C2_LEAD_VETO, C2_FENCE_BAD_BYTES,
+) = range(8)
+N_PREF2 = 8
 
 # Cross-line delimiter sawtooth, Dyck group balance, and step-in contour dimensions
 N_DQ_SAW = 384
@@ -99,14 +108,13 @@ N_SQ_SAW = 128
 N_ML_GATE = N_DQ_SAW + N_SQ_SAW + 2
 N_PAREN_STEPS = 32
 N_PAREN_SUF = 2 * N_PAREN_STEPS
-SLASH_FENCE_OPENERS = {"hash": HC_HASH, "pct": HC_PCT, "bang": HC_BANG, "quote": HC_SQ}
 SLASH_FENCE_SHORT_REACH = 3
+SLASH_FENCE_PAIR_REACH = 64
 ML_SLASH_FENCE_BLANK = N_PAREN_SUF + 4
 ML_SLASH_FENCE_TAP_START = ML_SLASH_FENCE_BLANK + 1
-N_LINE_CONV = ML_SLASH_FENCE_TAP_START + 2 * N_PAREN_STEPS * len(SLASH_FENCE_OPENERS)
-ML_HAS_NONSPACE, ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE = range(7, 10)
-ML_SLASH_FENCE_ROW = 10
-N_ML_IN = ML_SLASH_FENCE_ROW + len(SLASH_FENCE_OPENERS)
+N_LINE_CONV = ML_SLASH_FENCE_TAP_START + 2 * SLASH_FENCE_PAIR_REACH
+ML_HAS_NONSPACE, ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE, ML_SLASH_FENCE_ROW = range(7, 11)
+N_ML_IN = 11
 
 # Named geometric residual stream Z registers (90 line stats + 120 SimHash dims = 210 channels)
 (
@@ -402,6 +410,11 @@ def _build_embeddings() -> tuple[np.ndarray, np.ndarray]:
     )
     for min_col, dst_col in col_thresholds:
         col_emb[col_idx >= min_col, dst_col] = 1
+    col_emb[0, EMB_FENCE_HASH_COL] = 1
+    col_emb[[1, 5], EMB_FENCE_SPACE_COL] = 1
+    col_emb[2:5, EMB_FENCE_SLASH_COL] = 1
+    col_emb[6:, EMB_FENCE_TYPE_COL] = 1
+    col_emb[4, EMB_FENCE_CLOSE_COL] = 1
     return tok_emb, col_emb
 
 
@@ -468,7 +481,7 @@ def _build_block0_preconv() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     pre_b[[PRE_APOSTROPHE, PRE_QUOTED_BQUOTE]] = -2.0
 
     pre_w[[1, 2], EMB_ACTIVE, PRE_EOL] = [1, -1]
-    pre_s[PRE_EOL], pre_b[PRE_EOL] = 512.0, -256.0
+    pre_s[PRE_EOL], pre_b[PRE_EOL] = 2.0 * PRE_EOL_VALUE, -PRE_EOL_VALUE
     return pre_w, pre_s, pre_b
 
 
@@ -540,6 +553,13 @@ def _build_block0_gates(
 
     gate1_w[off_pref1 + C1_GROUP_DEPTH, G1_DEEP_GRP] = 1
     gate1_s[G1_DEEP_GRP], gate1_b[G1_DEEP_GRP] = 0.5, -1.5
+
+    gate1_w[[EMB_FENCE_HASH_COL, EMB_HASH], G1_FENCE_HASH_BAD] = [1, -1]
+    gate1_w[[EMB_FENCE_SPACE_COL, EMB_SPACE], G1_FENCE_SPACE_BAD] = [1, -1]
+    gate1_w[[EMB_FENCE_SLASH_COL, EMB_SLASH], G1_FENCE_SLASH_BAD] = [1, -1]
+    gate1_w[[EMB_FENCE_TYPE_COL, EMB_ACTIVE], G1_FENCE_TYPE_BAD] = 1
+    gate1_w[[EMB_LOWER, EMB_UPPER, EMB_DIGIT, EMB_DASH], G1_FENCE_TYPE_BAD] = -1
+    gate1_b[G1_FENCE_TYPE_BAD] = -1.0
     return gate1_w, gate1_s, gate1_b
 
 
@@ -631,6 +651,12 @@ def _build_col_fuse(
     fuse_s[HC_SK_VETO] = 120.0
     fuse_w[[EMB_ACTIVE, in_line_comm], HC_SL_BOOST] = 1
     fuse_s[HC_SL_BOOST], fuse_b[HC_SL_BOOST] = 40.0, -40.0
+
+    fence_channels = [HC_SLASH_FENCE_OPEN, HC_SLASH_FENCE_CLOSE]
+    fuse_w[[EMB_FENCE_TYPE_COL, EMB_FENCE_CLOSE_COL], fence_channels] = 1
+    fuse_w[off_pre + PRE_EOL, fence_channels] = 1
+    fuse_w[off_pref2 + C2_FENCE_BAD_BYTES, fence_channels] = -1
+    fuse_b[fence_channels] = -PRE_EOL_VALUE
     return fuse_w, fuse_s, fuse_b
 
 
@@ -683,6 +709,7 @@ def _build_block0(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndarra
     ]
     pref2[[G1_DOC_STAR, *extra_sl, G1_ZIG_RAW], C2_LEAD_VETO] = 1
     pref2_s[C2_LEAD_VETO] = float(2 * MAX_COLS)
+    pref2[G1_FENCE_HASH_BAD : G1_FENCE_TYPE_BAD + 1, C2_FENCE_BAD_BYTES] = 1
     trit_mats["pref2_proj"], vecs_1d["pref2_proj_s"] = pref2, pref2_s
 
     off_pref2 = off_pref1 + N_GATE1
@@ -711,6 +738,8 @@ _CSUM_SPECS = (
     ("has_nonspace", HC_FNS, 1.0),
     ("lower_chars", HC_LO, 1.0),
     ("upper_chars", HC_UP, 1.0),
+    ("slash_fence_open", HC_SLASH_FENCE_OPEN, 1.0),
+    ("slash_fence_close", HC_SLASH_FENCE_CLOSE, 1.0),
 )
 
 
@@ -787,15 +816,13 @@ def _build_conv3_bank(
     feat["ml_bcomm_close"] = (1, ch_bclose)
     feat["doc_block_line"] = (1, ch_doc_blk)
     cur += 3
-    for name, opener in SLASH_FENCE_OPENERS.items():
-        _punct_filter(
-            conv3_w, conv3_s, conv3_b, cur,
-            [(1, HC_FNS), (1, opener)], [(2, HC_ACT)], code=False,
-        )
-        conv3_w[2, HC_SPACE, cur] = 1
-        feat[f"slash_fence_row_{name}"] = (1, cur)
-        cur += 1
-    return conv3_w, conv3_s, conv3_b, cur
+    _punct_filter(
+        conv3_w, conv3_s, conv3_b, cur,
+        [(1, HC_FNS), (1, HC_HASH)], [(2, HC_ACT)], code=False,
+    )
+    conv3_w[2, HC_SPACE, cur] = 1
+    feat["slash_fence_row"] = (1, cur)
+    return conv3_w, conv3_s, conv3_b, cur + 1
 
 
 def _build_conv7_bank(
@@ -818,9 +845,6 @@ def _build_conv7_bank(
     )
     feat["triple_dq"], feat["triple_sq"] = (2, 0), (2, 1)
 
-    slash_fence_prefix = [
-        (0, HC_FNS), (1, HC_SPACE), (2, HC_SLASH), (3, HC_SLASH), (4, HC_SLASH),
-    ]
     c7_specs: tuple[tuple[str, list[tuple[int, int]], list[tuple[int, int]], bool, bool], ...] = (
         ("mid_top_semi", [(2, HC_SEM), (4, HC_CNS)], [(2, HC_IN_GRP)], True, False),
         ("mid_top_semi_sp", [(2, HC_SEM), (3, HC_CNS)], [(2, HC_IN_GRP)], True, False),
@@ -879,11 +903,6 @@ def _build_conv7_bank(
         ("fence_bt", [(2, HC_BQ), (3, HC_BQ), (4, HC_BQ)], [], False, True),
         ("fence_gt", [(1, HC_GT), (2, HC_GT), (3, HC_GT), (4, HC_SPACE)], [], False, True),
         (
-            "slash_fence_open", [*slash_fence_prefix, (5, HC_SPACE), (6, HC_ID)],
-            [], False, False,
-        ),
-        ("slash_fence_close", slash_fence_prefix, [(5, HC_ACT)], False, False),
-        (
             "directive_nosp",
             [(1, HC_SLASH), (2, HC_SLASH), (3, HC_LO), (4, HC_LO), (5, HC_COL)],
             [], False, True,
@@ -902,31 +921,26 @@ def _build_conv7_bank(
     for offset, (name, pos_sp, neg_sp, is_code, is_comm) in enumerate(c7_specs, 2):
         _punct_filter(conv7_w, conv7_s, conv7_b, offset, pos_sp, neg_sp, code=is_code, comm=is_comm)
         feat[name] = (2, offset)
-    for name in ("slash_fence_open", "slash_fence_close"):
-        _, col = feat[name]
-        conv7_w[0, list(SLASH_FENCE_OPENERS.values()), col] = 1
-        conv7_b[col] -= conv7_s[col]
     return conv7_w, conv7_s, conv7_b, 2 + len(c7_specs)
 
 
 def _wire_slash_fence_taps(weights: np.ndarray, biases: np.ndarray) -> None:
-    center = N_PAREN_STEPS
+    center = SLASH_FENCE_PAIR_REACH
     markers = [ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE]
     weights[center - 1 : center + 2 : 2, markers, ML_SLASH_FENCE_BLANK] = 1
     weights[center, ML_HAS_NONSPACE, ML_SLASH_FENCE_BLANK] = -1
 
     tap = ML_SLASH_FENCE_TAP_START
-    for row in range(ML_SLASH_FENCE_ROW, N_ML_IN):
-        for distance in range(1, N_PAREN_STEPS + 1):
-            left, right = center - distance, center + distance
-            weights[left : center + 1, row, tap] = 1
-            weights[left + 1 : center + 1, markers, tap] = -1
-            weights[left, ML_SLASH_FENCE_OPEN, tap] = 1
-            weights[center : right + 1, row, tap + 1] = 1
-            weights[center:right, markers, tap + 1] = -1
-            weights[right, ML_SLASH_FENCE_CLOSE, tap + 1] = 1
-            biases[tap : tap + 2] = -(distance + 1)
-            tap += 2
+    for distance in range(1, SLASH_FENCE_PAIR_REACH + 1):
+        left, right = center - distance, center + distance
+        weights[left : center + 1, ML_SLASH_FENCE_ROW, tap] = 1
+        weights[left + 1 : center + 1, markers, tap] = -1
+        weights[left, ML_SLASH_FENCE_OPEN, tap] = 1
+        weights[center : right + 1, ML_SLASH_FENCE_ROW, tap + 1] = 1
+        weights[center:right, markers, tap + 1] = -1
+        weights[right, ML_SLASH_FENCE_CLOSE, tap + 1] = 1
+        biases[tap : tap + 2] = -(distance + 1)
+        tap += 2
 
 
 def _build_multiline_gates(
@@ -949,8 +963,7 @@ def _build_multiline_gates(
     ml_proj[raw_idx["has_nonspace"], ML_HAS_NONSPACE] = 1
     ml_proj[raw_idx["slash_fence_open"], ML_SLASH_FENCE_OPEN] = 1
     ml_proj[raw_idx["slash_fence_close"], ML_SLASH_FENCE_CLOSE] = 1
-    for offset, name in enumerate(SLASH_FENCE_OPENERS):
-        ml_proj[raw_idx[f"slash_fence_row_{name}"], ML_SLASH_FENCE_ROW + offset] = 1
+    ml_proj[raw_idx["slash_fence_row"], ML_SLASH_FENCE_ROW] = 1
     ml_proj_s[[5, ML_HAS_NONSPACE]] = float(MAX_COLS)
     trit_mats["ml_proj"], vecs_1d["ml_proj_s"] = ml_proj, ml_proj_s
 
@@ -975,16 +988,17 @@ def _build_multiline_gates(
     trit_mats["ml_gate_w"] = ml_gate_w
     vecs_1d["ml_gate_s"], vecs_1d["ml_gate_b"] = ml_gate_s, ml_gate_b
 
-    ml_paren_w = np.zeros((2 * N_PAREN_STEPS + 1, N_ML_IN, N_LINE_CONV), dtype=np.int8)
+    center = SLASH_FENCE_PAIR_REACH
+    ml_paren_w = np.zeros((2 * center + 1, N_ML_IN, N_LINE_CONV), dtype=np.int8)
     ml_paren_s = np.ones((N_LINE_CONV,), dtype=np.float32)
     ml_paren_b = np.zeros((N_LINE_CONV,), dtype=np.float32)
     for step_k in range(N_PAREN_STEPS):
         span_k = step_k + 1
         u_hi, u_lo = 2 * step_k, 2 * step_k + 1
-        ml_paren_w[N_PAREN_STEPS - span_k : N_PAREN_STEPS, 3, [u_hi, u_lo]] = 1
+        ml_paren_w[center - span_k : center, 3, [u_hi, u_lo]] = 1
         ml_paren_b[[u_hi, u_lo]] = [0.0, -1.0]
 
-    prev_tap, cur_tap = N_PAREN_STEPS - 1, N_PAREN_STEPS
+    prev_tap, cur_tap = center - 1, center
     p_comm, step_in = N_PAREN_SUF, N_PAREN_SUF + 2
     ml_paren_w[prev_tap, [4, 5], p_comm] = [1, -1]
     ml_paren_w[prev_tap, [4, 5], p_comm + 1] = [1, -1]
@@ -1172,8 +1186,7 @@ _ML_UNIT_NAMES = (
     "triple_dq", "triple_sq", "ml_bcomm_open", "ml_bcomm_close",
     "code_lparen", "code_lbrk", "code_rparen", "code_rbrk",
     "comment_mask", "code_chars", "indent_cols", "has_nonspace",
-    "slash_fence_open", "slash_fence_close",
-    *(f"slash_fence_row_{name}" for name in SLASH_FENCE_OPENERS),
+    "slash_fence_open", "slash_fence_close", "slash_fence_row",
 )
 
 
@@ -1274,8 +1287,7 @@ def _wire_multiline_units(
     first_tap = off_par + ML_SLASH_FENCE_TAP_START
     lm1_w[first_tap:, u_fence_pair] = 1
     lm1_b[u_fence_pair] = -1.0
-    for start in range(first_tap, lm1_w.shape[0], 2 * N_PAREN_STEPS):
-        lm1_w[start : start + 2 * SLASH_FENCE_SHORT_REACH, u_fence_near] = 1
+    lm1_w[first_tap : first_tap + 2 * SLASH_FENCE_SHORT_REACH, u_fence_near] = 1
     lm1_w[off_par + ML_SLASH_FENCE_BLANK, u_fence_near] = 1
     lm1_w[[raw_idx["slash_fence_open"], raw_idx["slash_fence_close"]], u_fence_near] = 1
     lm2_w[[u_fence_near, u_fence_pair], Z_SLASH_FENCE_VETO] = 1

@@ -1,6 +1,6 @@
 # codehygiene
 
-An offline structural linter for 20+ languages in one 8 KB model.
+An offline structural linter for 20+ languages in one 10.28 KiB model.
 
 - **No parsers or config:** runs in NumPy, Node, or a browser, even on partial snippets.
 - **Beyond formatters:** catches structural clutter formatters leave intact, including unbroken code walls and comments that restate code, without policing names or domain conventions.

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "codehygiene"
 version = "0.7.0"
-description = "A 10.63 KiB, zero-vocabulary 1.58-bit ternary model for code geometry and structural hygiene."
+description = "A 10.28 KiB, zero-vocabulary 1.58-bit ternary model for code geometry and structural hygiene."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
