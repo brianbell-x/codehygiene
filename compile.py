@@ -859,6 +859,11 @@ def _build_conv7_bank(
         ("fence_bt", [(2, HC_BQ), (3, HC_BQ), (4, HC_BQ)], [], False, True),
         ("fence_gt", [(1, HC_GT), (2, HC_GT), (3, HC_GT), (4, HC_SPACE)], [], False, True),
         (
+            "fence_slash3",
+            [(0, HC_FNS), (0, HC_MNS), (1, HC_SPACE), (2, HC_SLASH), (3, HC_SLASH), (4, HC_SLASH)],
+            [(5, HC_SLASH)], False, True,
+        ),
+        (
             "directive_nosp",
             [(1, HC_SLASH), (2, HC_SLASH), (3, HC_LO), (4, HC_LO), (5, HC_COL)],
             [], False, True,
@@ -1102,7 +1107,10 @@ def _build_line_rules() -> list[LineRule]:
             [("elision_slash", 2.0), ("elision_hash", 2.0), ("code_chars", -5.0)],
             1.0, Z_ELISION_COMM,
         ),
-        *clamp01([("fence_bt", 2.0), ("fence_gt", 2.0), ("code_chars", -5.0)], 1.0, Z_COMM_FENCE),
+        *clamp01(
+            [("fence_bt", 2.0), ("fence_gt", 2.0), ("fence_slash3", 2.0), ("code_chars", -5.0)],
+            1.0, Z_COMM_FENCE,
+        ),
         *clamp01(doc_code_veto, 1.0, Z_DOC_OR_CODE_VETO),
         *clamp01(strong_comm_code, 0.5, Z_COMM_CODE_CUE, gain=4.0, cap=2.0),
         *clamp01(weak_comm_fcall, 0.5, Z_COMM_CODE_CUE, 2.0),
