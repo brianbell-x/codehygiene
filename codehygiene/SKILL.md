@@ -17,7 +17,7 @@ Passing tests, typecheckers, and formatters (`ruff`, `eslint`, `prettier`, `rust
 
 ## Run It
 
-The pure-NumPy runtime (`__init__.py`, `__main__.py`, `grid_target.py`) and `weights.npz` (8,438-byte zero-vocabulary `1.58-bit` ternary model) are bundled inside `<SKILL_DIR>` (the directory containing this `SKILL.md`) and run offline across macOS, Linux, and Windows:
+The pure-NumPy runtime (`__init__.py`, `__main__.py`, `grid_target.py`) and `weights.npz` (8,478-byte zero-vocabulary `1.58-bit` ternary model) are bundled inside `<SKILL_DIR>` (the directory containing this `SKILL.md`) and run offline across macOS, Linux, and Windows:
 
 ```bash
 python3 "<SKILL_DIR>" <touched-files> --check --no-color

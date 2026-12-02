@@ -24,7 +24,7 @@ _LO_A, _LO_Z = 97, 122
 _UP_A, _UP_Z = 65, 90
 _DIG_0, _DIG_9 = 48, 57
 
-# Per-cell feature channels emitted by Block 0 (68 channels; synchronized with engine.js)
+# Per-cell feature channels emitted by Block 0 (69 channels; synchronized with engine.js)
 (
     HC_ACT, HC_COMM, HC_CODE, HC_CNS, HC_MNS, HC_IND, HC_FNS, HC_ODD,
     HC_M42, HC_M40, HC_D8, HC_D10, HC_D12, HC_G96, HC_G110, HC_ID,
@@ -37,9 +37,9 @@ HC_BN = 36
     HC_LBRK, HC_RBRK, HC_COM, HC_COL, HC_SL_C, HC_STR, HC_LEAD,
     HC_D16, HC_D20, HC_D24, HC_RAW_STR, HC_SPACE, HC_BANG, HC_LT,
     HC_GT, HC_PLUS, HC_MINUS, HC_STAR, HC_SLASH, HC_PCT, HC_IN_GRP,
-    HC_DQ, HC_SQ, HC_BQ, HC_AMP, HC_PIPE, HC_DEEP_GRP,
-) = range(41, 68)
-N_HC = 68
+    HC_DQ, HC_SQ, HC_BQ, HC_AMP, HC_PIPE, HC_DEEP_GRP, HC_HASH,
+) = range(41, 69)
+N_HC = 69
 _SH_HC_COLS = [*range(HC_BP, HC_BP + 5), *range(HC_BN, HC_BN + 5)]
 
 # Byte and column embedding layout inside Block 0 (52 channels)
@@ -101,9 +101,10 @@ N_PAREN_STEPS = 32
 N_PAREN_SUF = 2 * N_PAREN_STEPS
 SLASH_FENCE_RADIUS = 3
 ML_SLASH_FENCE_TAP_START = N_PAREN_SUF + 4
-N_LINE_CONV = ML_SLASH_FENCE_TAP_START + 2 * SLASH_FENCE_RADIUS
-ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE = 8, 9
-N_ML_IN = 10
+ML_SLASH_FENCE_BLANK = ML_SLASH_FENCE_TAP_START + 2 * SLASH_FENCE_RADIUS
+N_LINE_CONV = ML_SLASH_FENCE_BLANK + 1
+ML_HAS_NONSPACE, ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE, ML_LINE_COMMENT = range(7, 11)
+N_ML_IN = 11
 
 # Named geometric residual stream Z registers (90 line stats + 120 SimHash dims = 210 channels)
 (
@@ -604,6 +605,7 @@ def _build_col_fuse(
         (EMB_COMMA, HC_COM), (EMB_COLON, HC_COL), (EMB_SPACE, HC_SPACE), (EMB_BANG, HC_BANG),
         (EMB_LT, HC_LT), (EMB_GT, HC_GT), (EMB_PLUS, HC_PLUS), (EMB_DASH, HC_MINUS),
         (EMB_STAR, HC_STAR), (EMB_SLASH, HC_SLASH), (EMB_PERCENT, HC_PCT),
+        (EMB_HASH, HC_HASH),
         (EMB_DQUOTE, HC_DQ), (EMB_SQUOTE, HC_SQ), (EMB_BQUOTE, HC_BQ),
         (EMB_AMP, HC_AMP), (EMB_PIPE, HC_PIPE),
     )
@@ -758,6 +760,8 @@ def _build_conv3_bank(
         ("comm_assign", [(0, HC_SPACE), (1, HC_EQ), (2, HC_SPACE)], [], False, True),
         ("comm_colon_assign", [(0, HC_COL), (1, HC_EQ)], [], False, True),
         ("comm_plus_assign", [(0, HC_PLUS), (1, HC_EQ)], [], False, True),
+        ("line_comment_start", [(1, HC_FNS)], [], False, True),
+        ("bare_hash", [(1, HC_FNS), (1, HC_HASH)], [(2, HC_ACT)], False, False),
     )
     for ch_i, (name, pos_sp, neg_sp, is_code, is_comm) in enumerate(c3_specs):
         _punct_filter(conv3_w, conv3_s, conv3_b, ch_i, pos_sp, neg_sp, code=is_code, comm=is_comm)
@@ -909,10 +913,11 @@ def _build_multiline_gates(
     ml_proj[raw_idx["comment_mask"], 4] = 1
     ml_proj[raw_idx["code_chars"], 5] = 1
     ml_proj[raw_idx["indent_cols"], 6] = 1
-    ml_proj[raw_idx["has_nonspace"], 7] = 1
+    ml_proj[raw_idx["has_nonspace"], ML_HAS_NONSPACE] = 1
     ml_proj[raw_idx["slash_fence_open"], ML_SLASH_FENCE_OPEN] = 1
     ml_proj[raw_idx["slash_fence_close"], ML_SLASH_FENCE_CLOSE] = 1
-    ml_proj_s[[5, 7]] = float(MAX_COLS)
+    ml_proj[[raw_idx["line_comment_start"], raw_idx["bare_hash"]], ML_LINE_COMMENT] = 1
+    ml_proj_s[[5, ML_HAS_NONSPACE]] = float(MAX_COLS)
     trit_mats["ml_proj"], vecs_1d["ml_proj_s"] = ml_proj, ml_proj_s
 
     ml_gate_w = np.zeros((N_ML_IN, N_ML_GATE), dtype=np.int8)
@@ -953,7 +958,7 @@ def _build_multiline_gates(
 
     ml_paren_w[cur_tap, 6, [step_in, step_in + 1]] = 1
     ml_paren_w[prev_tap, 6, [step_in, step_in + 1]] = -1
-    ml_paren_w[prev_tap, 7, [step_in, step_in + 1]] = 1
+    ml_paren_w[prev_tap, ML_HAS_NONSPACE, [step_in, step_in + 1]] = 1
     ml_paren_s[[step_in, step_in + 1]] = 2.0
     nonblank_off = 2.0 * float(MAX_COLS)
     ml_paren_b[[step_in, step_in + 1]] = [-nonblank_off, -nonblank_off - 1.0]
@@ -962,11 +967,19 @@ def _build_multiline_gates(
         after_open = ML_SLASH_FENCE_TAP_START + 2 * (distance - 1)
         before_close = after_open + 1
         open_tap, close_tap = cur_tap - distance, cur_tap + distance
+        after_span = slice(open_tap + 1, cur_tap + 1)
+        before_span = slice(cur_tap, close_tap)
         ml_paren_w[open_tap, ML_SLASH_FENCE_OPEN, after_open] = 1
-        ml_paren_w[open_tap + 1 : cur_tap + 1, ML_SLASH_FENCE_CLOSE, after_open] = -1
+        ml_paren_w[after_span, ML_SLASH_FENCE_CLOSE, after_open] = -1
+        ml_paren_w[after_span, ML_LINE_COMMENT, after_open] = 1
         ml_paren_w[close_tap, ML_SLASH_FENCE_CLOSE, before_close] = 1
-        ml_paren_w[cur_tap:close_tap, ML_SLASH_FENCE_OPEN, before_close] = -1
-    ml_paren_s[ML_SLASH_FENCE_TAP_START:] = 2.0
+        ml_paren_w[before_span, ML_SLASH_FENCE_OPEN, before_close] = -1
+        ml_paren_w[before_span, ML_LINE_COMMENT, before_close] = 1
+        ml_paren_b[[after_open, before_close]] = -float(distance)
+
+    markers = [ML_SLASH_FENCE_OPEN, ML_SLASH_FENCE_CLOSE]
+    ml_paren_w[prev_tap : cur_tap + 2 : 2, markers, ML_SLASH_FENCE_BLANK] = 1
+    ml_paren_w[cur_tap, ML_HAS_NONSPACE, ML_SLASH_FENCE_BLANK] = -1
     trit_mats["ml_paren_w"] = ml_paren_w
     vecs_1d["ml_paren_s"], vecs_1d["ml_paren_b"] = ml_paren_s, ml_paren_b
 
@@ -1141,7 +1154,7 @@ _ML_UNIT_NAMES = (
     "triple_dq", "triple_sq", "ml_bcomm_open", "ml_bcomm_close",
     "code_lparen", "code_lbrk", "code_rparen", "code_rbrk",
     "comment_mask", "code_chars", "indent_cols", "has_nonspace",
-    "slash_fence_open", "slash_fence_close",
+    "slash_fence_open", "slash_fence_close", "line_comment_start", "bare_hash",
 )
 
 
@@ -1238,8 +1251,10 @@ def _wire_multiline_units(
     lm1_w[[off_par + N_PAREN_SUF + 2, off_par + N_PAREN_SUF + 3], u_si] = [1, -1]
     lm2_w[u_si, Z_STEP_IN] = 1
 
-    lm1_w[off_par + ML_SLASH_FENCE_TAP_START :, cur_u + 6] = 1
-    lm2_w[cur_u + 6, Z_SLASH_FENCE_VETO] = 1
+    u_slash_veto = cur_u + 6
+    lm1_w[off_par + ML_SLASH_FENCE_TAP_START :, u_slash_veto] = 1
+    lm1_w[[raw_idx["slash_fence_open"], raw_idx["slash_fence_close"]], u_slash_veto] = 1
+    lm2_w[u_slash_veto, Z_SLASH_FENCE_VETO] = 1
     return cur_u + 7
 
 
@@ -1304,6 +1319,7 @@ def _build_block1(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndarra
         Z_DOC_OR_CODE_VETO, Z_IS_DATA_ROW, Z_CLOSE_DELIM_ONLY,
     ]] = 4.0
     lm2_s[Z_COMM_CODE_CUE] = 0.5
+    lm2_s[Z_SLASH_FENCE_VETO] = 3.0
 
     trit_mats["col_sum_proj"], vecs_1d["col_sum_s"] = csum_w[:, :n_csum], csum_s[:n_csum]
     trit_mats["conv3_w"] = conv3_w[:, :, :n_c3]
