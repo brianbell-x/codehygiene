@@ -744,12 +744,23 @@ def _walk_dir(root: Path) -> list[Path]:
     return found
 
 
+def _is_glob(spec: str) -> bool:
+    return any(ch in spec for ch in "*?[")
+
+
 def _expand_paths(specs: list[str]) -> list[Path]:
     expanded: list[Path] = []
     for spec in specs:
-        matches = sorted(Path().glob(spec)) if any(ch in spec for ch in "*?[") else [Path(spec)]
+        is_glob = _is_glob(spec)
+        matches = sorted(Path().glob(spec)) if is_glob else [Path(spec)]
         for path in matches:
-            expanded.extend(_walk_dir(path) if path.is_dir() else [path])
+            if path.is_dir():
+                expanded.extend(_walk_dir(path))
+            elif (
+                path.suffix.lower() in _CODE_EXTS
+                or (not is_glob and (not path.suffix or not path.exists()))
+            ):
+                expanded.append(path)
     return expanded
 
 
@@ -804,6 +815,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         targets = [("<stdin>", sys.stdin.read())]
     if not targets:
+        if args.json:
+            print("{}")
         return 0
 
     updater = _load_update_module()
@@ -813,7 +826,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.json:
         payloads = [_json_payload(src, args.threshold, res) for _, src, res in runs]
-        is_single = len(payloads) == 1 and (not args.files or not Path(args.files[0]).is_dir())
+        is_single = len(payloads) == 1 and (
+            not args.files
+            or (
+                len(args.files) == 1
+                and not _is_glob(args.files[0])
+                and not Path(args.files[0]).is_dir()
+            )
+        )
         labels = (lbl for lbl, _, _ in runs)
         body = payloads[0] if is_single else dict(zip(labels, payloads, strict=True))
         print(json.dumps(body, indent=2))
