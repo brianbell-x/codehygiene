@@ -102,7 +102,7 @@ N_GATE1 = G1_FENCE_TYPE_BAD + 1
 ) = range(8)
 N_PREF2 = 8
 
-# Cross-line delimiter sawtooth, Dyck group balance, and step-in contour dimensions
+# Cross-line delimiter sawtooth, Dyck group balance, step-in contour, and slash-fence tap dimensions
 N_DQ_SAW = 384
 N_SQ_SAW = 128
 N_ML_GATE = N_DQ_SAW + N_SQ_SAW + 2
@@ -1317,8 +1317,9 @@ def _wire_slash_fence_units(
     lm1_w[[opener, next_open], open_marker] = [1, -1]
     lm1_w[[closer, prev_close], close_marker] = [1, -1]
 
-    lm1_w[first_tap + 1 :: 2, blank_before] = 1
-    lm1_w[first_tap::2, blank_after] = 1
+    tap_end = first_tap + 2 * SLASH_FENCE_TAP_REACH
+    lm1_w[first_tap + 1 : tap_end : 2, blank_before] = 1
+    lm1_w[first_tap:tap_end:2, blank_after] = 1
     lm1_w[[next_open, active], blank_before] = [1, -1]
     lm1_w[[prev_close, active], blank_after] = [1, -1]
     lm1_b[open_marker : blank_after + 1] = -1.0
