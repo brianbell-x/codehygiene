@@ -24,7 +24,7 @@ _LO_A, _LO_Z = 97, 122
 _UP_A, _UP_Z = 65, 90
 _DIG_0, _DIG_9 = 48, 57
 
-# Per-cell feature channels emitted by Block 0 (68 channels; synchronized with engine.js)
+# Per-cell feature channels emitted by Block 0 (70 channels; synchronized with engine.js)
 (
     HC_ACT, HC_COMM, HC_CODE, HC_CNS, HC_MNS, HC_IND, HC_FNS, HC_ODD,
     HC_M42, HC_M40, HC_D8, HC_D10, HC_D12, HC_G96, HC_G110, HC_ID,
@@ -38,8 +38,9 @@ HC_BN = 36
     HC_D16, HC_D20, HC_D24, HC_RAW_STR, HC_SPACE, HC_BANG, HC_LT,
     HC_GT, HC_PLUS, HC_MINUS, HC_STAR, HC_SLASH, HC_PCT, HC_IN_GRP,
     HC_DQ, HC_SQ, HC_BQ, HC_AMP, HC_PIPE, HC_DEEP_GRP,
-) = range(41, 68)
-N_HC = 68
+    HC_RP_EDGE, HC_LP_EDGE,
+) = range(41, 70)
+N_HC = 70
 _SH_HC_COLS = [*range(HC_BP, HC_BP + 5), *range(HC_BN, HC_BN + 5)]
 
 # Byte and column embedding layout inside Block 0 (52 channels)
@@ -66,8 +67,9 @@ N_EMB = 52
     PRE_DASH_COMM, PRE_DQUOTE, PRE_SQUOTE, PRE_APOSTROPHE, PRE_HASH2_COMM,
     PRE_BANG_DOC, PRE_BANG_LEAD, PRE_SP_BANG2, PRE_BANG2_CONT, PRE_BANG2_ABORT,
     PRE_VB_COMM, PRE_ZIG_RAW, PRE_BQUOTE, PRE_QUOTED_BQUOTE, PRE_EOL,
-) = range(19)
-N_PRE = 19
+    PRE_RP_SPACE, PRE_SPACE_LP,
+) = range(21)
+N_PRE = 21
 (
     C1_NONSPACE, C1_DQUOTES, C1_SQUOTES, C1_BLOCK_OPENS,
     C1_BQUOTES, C1_SP_BANG2, C1_MID_COMM, C1_IN_BCOMM, C1_GROUP_DEPTH,
@@ -462,6 +464,9 @@ def _build_block0_preconv() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
     pre_w[[1, 2], EMB_ACTIVE, PRE_EOL] = [1, -1]
     pre_s[PRE_EOL], pre_b[PRE_EOL] = 512.0, -256.0
+    pre_w[[0, 1], [EMB_RPAREN, EMB_SPACE], PRE_RP_SPACE] = 1
+    pre_w[[1, 2], [EMB_SPACE, EMB_LPAREN], PRE_SPACE_LP] = 1
+    pre_b[[PRE_RP_SPACE, PRE_SPACE_LP]] = -1.0
     return pre_w, pre_s, pre_b
 
 
@@ -605,6 +610,8 @@ def _build_col_fuse(
     )
     for emb_src, hc_dst in char_pairs:
         fuse_w[emb_src, hc_dst] = 1
+    fuse_w[[EMB_RPAREN, off_pre + PRE_RP_SPACE], HC_RP_EDGE] = 1
+    fuse_w[[EMB_LPAREN, off_pre + PRE_SPACE_LP], HC_LP_EDGE] = 1
 
     fuse_w[EMB_SH_BITS + _BITS5, HC_BP + _BITS5] = 1
     fuse_w[EMB_ACTIVE, HC_BN + _BITS5] = 1
@@ -720,10 +727,6 @@ def _build_conv3_bank(
         ("code_lbrk", [(1, HC_LBRK)], [], True, False),
         ("code_rbrk", [(1, HC_RBRK)], [], True, False),
         ("func_call", [(0, HC_ID), (1, HC_LP)], [], True, False),
-        (
-            "top_spaced_lparen",
-            [(0, HC_ID), (1, HC_SPACE), (2, HC_LP)], [(1, HC_IN_GRP)], True, False,
-        ),
         ("chain_call", [(0, HC_RP), (1, HC_DOT), (2, HC_ID)], [], True, False),
         ("chain_idx", [(0, HC_RBRK), (1, HC_DOT), (2, HC_ID)], [], True, False),
         ("spaced_ternary", [(0, HC_SPACE), (1, HC_QM), (2, HC_SPACE)], [], True, False),
@@ -784,6 +787,9 @@ def _build_conv3_bank(
     feat["ml_bcomm_close"] = (1, ch_bclose)
     feat["doc_block_line"] = (1, ch_doc_blk)
     return conv3_w, conv3_s, conv3_b, cur + 3
+
+
+_GROUP_TRANSITIONS = tuple(f"group_transition_{length}" for length in range(1, 6))
 
 
 def _build_conv7_bank(
@@ -889,7 +895,18 @@ def _build_conv7_bank(
     conv7_w[6, [HC_ACT, HC_SL_C], ch_brace] = [-1, 1]
     conv7_s[ch_brace], conv7_b[ch_brace] = 2.0, -1.0
     feat["lbrace_code_eol"] = (2, ch_brace)
-    return conv7_w, conv7_s, conv7_b, ch_brace + 1
+
+    for length, name in enumerate(_GROUP_TRANSITIONS, 1):
+        channel = ch_brace + length
+        left = (conv7_w.shape[0] - length - 2) // 2
+        right = left + length + 1
+        positions = [(left, HC_RP_EDGE), (right, HC_LP_EDGE)]
+        positions.extend((tap, HC_ID) for tap in range(left + 1, right))
+        _punct_filter(
+            conv7_w, conv7_s, conv7_b, channel, positions, [(3, HC_IN_GRP)],
+        )
+        feat[name] = (2, channel)
+    return conv7_w, conv7_s, conv7_b, ch_brace + 1 + len(_GROUP_TRANSITIONS)
 
 
 def _build_multiline_gates(
@@ -986,7 +1003,7 @@ def _build_line_rules() -> list[LineRule]:
     ]
     unpacked_header = [("lbrace_code_eol", 4.0), ("top_semi", -4.0), ("rparen_stmt", -1.0)]
     packed_header_veto = 4.0
-    spaced_groups = [("top_spaced_lparen", 1.0)]
+    group_transitions = [(name, 1.0) for name in _GROUP_TRANSITIONS]
     stmt_ops = [
         ("spaced_assign", 1.2), ("colon_assign", 1.2), ("plus_assign", 1.2),
         ("minus_assign", 1.2), ("func_call", 1.0), ("inc_op", 1.0), ("dec_op", 1.0),
@@ -1106,8 +1123,8 @@ def _build_line_rules() -> list[LineRule]:
             unpacked_header, 1.0, Z_PACKED_HEADER_MARGIN,
             gain=packed_header_veto, cap=packed_header_veto,
         ),
-        (spaced_groups, -1.0, Z_PACKED_HEADER_MARGIN, -packed_header_veto),
-        (spaced_groups, -2.0, Z_PACKED_HEADER_MARGIN, packed_header_veto),
+        (group_transitions, -1.0, Z_PACKED_HEADER_MARGIN, -packed_header_veto),
+        (group_transitions, -2.0, Z_PACKED_HEADER_MARGIN, packed_header_veto),
         ([("cols_ge96", 1.0)], -0.55, Z_OVER_96, 0.35),
         *clamp01([("cols_ge110", 1.0)], 0.80, Z_OVER_110, 0.55),
         ([("deep_group", 1.0)], -9.0, Z_DEEP_INLINE_GRP, 0.5),
