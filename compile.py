@@ -24,7 +24,7 @@ _LO_A, _LO_Z = 97, 122
 _UP_A, _UP_Z = 65, 90
 _DIG_0, _DIG_9 = 48, 57
 
-# Per-cell feature channels emitted by Block 0 (70 channels; synchronized with engine.js)
+# Per-cell feature channels emitted by Block 0 (71 channels; synchronized with engine.js)
 (
     HC_ACT, HC_COMM, HC_CODE, HC_CNS, HC_MNS, HC_IND, HC_FNS, HC_ODD,
     HC_M42, HC_M40, HC_D8, HC_D10, HC_D12, HC_G96, HC_G110, HC_ID,
@@ -38,9 +38,9 @@ HC_BN = 36
     HC_D16, HC_D20, HC_D24, HC_RAW_STR, HC_SPACE, HC_BANG, HC_LT,
     HC_GT, HC_PLUS, HC_MINUS, HC_STAR, HC_SLASH, HC_PCT, HC_IN_GRP,
     HC_DQ, HC_SQ, HC_BQ, HC_AMP, HC_PIPE, HC_DEEP_GRP,
-    HC_RP_EDGE, HC_LP_EDGE,
-) = range(41, 70)
-N_HC = 70
+    HC_RP_EDGE, HC_LP_EDGE, HC_RECEIVER_EDGE,
+) = range(41, 71)
+N_HC = 71
 _SH_HC_COLS = [*range(HC_BP, HC_BP + 5), *range(HC_BN, HC_BN + 5)]
 
 # Byte and column embedding layout inside Block 0 (52 channels)
@@ -68,13 +68,16 @@ N_EMB = 52
     PRE_BANG_DOC, PRE_BANG_LEAD, PRE_SP_BANG2, PRE_BANG2_CONT, PRE_BANG2_ABORT,
     PRE_VB_COMM, PRE_ZIG_RAW, PRE_BQUOTE, PRE_QUOTED_BQUOTE, PRE_EOL,
     PRE_RP_SPACE, PRE_SPACE_LP,
-) = range(21)
-N_PRE = 21
+    PRE_IDENT_START, PRE_RECEIVER_OPEN, PRE_RECEIVER_GAP,
+    PRE_RECEIVER_STAR_HEAD, PRE_RECEIVER_STAR_TAIL,
+) = range(26)
+N_PRE = 26
 (
     C1_NONSPACE, C1_DQUOTES, C1_SQUOTES, C1_BLOCK_OPENS,
     C1_BQUOTES, C1_SP_BANG2, C1_MID_COMM, C1_IN_BCOMM, C1_GROUP_DEPTH,
-) = range(9)
-N_PREF1 = 9
+    C1_IDENT_STARTS, C1_RECEIVER_GAPS, C1_RECEIVER_PUNCT_HEAD, C1_RECEIVER_PUNCT_TAIL,
+) = range(13)
+N_PREF1 = 13
 
 N_QSAW = 32
 G1_INDENT_SPACE, G1_FIRST_NONSPACE, G1_DOC_STAR, G1_ANY_COMM_START = 0, 1, 2, 3
@@ -88,12 +91,16 @@ G1_BQUOTE_SAW = G1_SQUOTE_SAW + N_QSAW
     G1_ACTIVE, G1_ACT_B, G1_MC_HI, G1_MC_LO, G1_BC_HI, G1_BC_LO,
     G1_B2_HI, G1_B2_LO, G1_GRP_HI, G1_GRP_LO, G1_DEEP_GRP,
 ) = range(G1_BQUOTE_SAW + N_QSAW, G1_BQUOTE_SAW + N_QSAW + 16)
-N_GATE1 = G1_DEEP_GRP + 1
+(
+    G1_RECEIVER_OPEN, G1_RECEIVER_HEAD_EXCESS, G1_RECEIVER_TAIL_EXCESS, G1_RECEIVER_WORD_EXCESS,
+    G1_RECEIVER_WORD_DEFICIT, G1_RECEIVER_GAP_DEFICIT,
+) = range(G1_DEEP_GRP + 1, G1_DEEP_GRP + 7)
+N_GATE1 = G1_RECEIVER_GAP_DEFICIT + 1
 (
     C2_IN_COMMENT, C2_IN_LINE_COMM, C2_IN_COMM_B, C2_IN_COMM_C,
-    C2_IN_RAW_LINE, C2_EFF_LEN, C2_LEAD_VETO,
-) = range(7)
-N_PREF2 = 7
+    C2_IN_RAW_LINE, C2_EFF_LEN, C2_LEAD_VETO, C2_RECEIVER_OPEN,
+) = range(8)
+N_PREF2 = 8
 
 # Cross-line delimiter sawtooth, Dyck group balance, and step-in contour dimensions
 N_DQ_SAW = 384
@@ -467,6 +474,15 @@ def _build_block0_preconv() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     pre_w[[0, 1], [EMB_RPAREN, EMB_SPACE], PRE_RP_SPACE] = 1
     pre_w[[1, 2], [EMB_SPACE, EMB_LPAREN], PRE_SPACE_LP] = 1
     pre_b[[PRE_RP_SPACE, PRE_SPACE_LP]] = -1.0
+
+    pre_w[[0, 1], EMB_IDENT, PRE_IDENT_START] = [-1, 1]
+    pre_w[[0, 1, 2], [EMB_IDENT, EMB_SPACE, EMB_LPAREN], PRE_RECEIVER_OPEN] = 1
+    pre_w[[0, 1, 2], [EMB_IDENT, EMB_SPACE, EMB_IDENT], PRE_RECEIVER_GAP] = 1
+    pre_w[[0, 1, 2], [EMB_IDENT, EMB_SPACE, EMB_STAR], PRE_RECEIVER_STAR_HEAD] = 1
+    pre_w[[0, 1, 2], [EMB_SPACE, EMB_STAR, EMB_IDENT], PRE_RECEIVER_STAR_TAIL] = 1
+    pre_s[PRE_RECEIVER_OPEN] = 2.0
+    pre_b[PRE_RECEIVER_OPEN] = -4.0
+    pre_b[[PRE_RECEIVER_GAP, PRE_RECEIVER_STAR_HEAD, PRE_RECEIVER_STAR_TAIL]] = -2.0
     return pre_w, pre_s, pre_b
 
 
@@ -538,6 +554,18 @@ def _build_block0_gates(
 
     gate1_w[off_pref1 + C1_GROUP_DEPTH, G1_DEEP_GRP] = 1
     gate1_s[G1_DEEP_GRP], gate1_b[G1_DEEP_GRP] = 0.5, -1.5
+
+    ident_starts = off_pref1 + C1_IDENT_STARTS
+    punct_head = off_pref1 + C1_RECEIVER_PUNCT_HEAD
+    punct_tail = off_pref1 + C1_RECEIVER_PUNCT_TAIL
+    gate1_w[off_pre + PRE_RECEIVER_OPEN, G1_RECEIVER_OPEN] = 1
+    gate1_w[[ident_starts, punct_head, punct_tail], G1_RECEIVER_OPEN] = -1
+    gate1_w[[punct_head, punct_tail], [G1_RECEIVER_HEAD_EXCESS, G1_RECEIVER_TAIL_EXCESS]] = 1
+    gate1_b[[G1_RECEIVER_HEAD_EXCESS, G1_RECEIVER_TAIL_EXCESS]] = -2.0
+    gate1_w[ident_starts, [G1_RECEIVER_WORD_EXCESS, G1_RECEIVER_WORD_DEFICIT]] = [1, -1]
+    gate1_b[[G1_RECEIVER_WORD_EXCESS, G1_RECEIVER_WORD_DEFICIT]] = [-3.0, 3.0]
+    gate1_w[off_pref1 + C1_RECEIVER_GAPS, G1_RECEIVER_GAP_DEFICIT] = -1
+    gate1_b[G1_RECEIVER_GAP_DEFICIT] = 1.0
     return gate1_w, gate1_s, gate1_b
 
 
@@ -612,6 +640,13 @@ def _build_col_fuse(
         fuse_w[emb_src, hc_dst] = 1
     fuse_w[[EMB_RPAREN, off_pre + PRE_RP_SPACE], HC_RP_EDGE] = 1
     fuse_w[[EMB_LPAREN, off_pre + PRE_SPACE_LP], HC_LP_EDGE] = 1
+    fuse_w[[off_pre + PRE_RP_SPACE, off_pref2 + C2_RECEIVER_OPEN], HC_RECEIVER_EDGE] = 1
+    receiver_penalties = [
+        G1_RECEIVER_HEAD_EXCESS, G1_RECEIVER_TAIL_EXCESS, G1_RECEIVER_WORD_EXCESS,
+        G1_RECEIVER_WORD_DEFICIT, G1_RECEIVER_GAP_DEFICIT,
+    ]
+    fuse_w[[off_gate1 + gate for gate in receiver_penalties], HC_RECEIVER_EDGE] = -1
+    fuse_b[HC_RECEIVER_EDGE] = -1.0
 
     fuse_w[EMB_SH_BITS + _BITS5, HC_BP + _BITS5] = 1
     fuse_w[EMB_ACTIVE, HC_BN + _BITS5] = 1
@@ -658,6 +693,12 @@ def _build_block0(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndarra
     pref1[mid_comm, C1_MID_COMM] = 1
     pref1[[off_pre + PRE_BLOCK_OPEN, off_pre + PRE_BLOCK_CLOSE], C1_IN_BCOMM] = [1, -1]
     pref1[[EMB_LPAREN, EMB_LBRK, EMB_RPAREN, EMB_RBRK], C1_GROUP_DEPTH] = [1, 1, -1, -1]
+    pref1[off_pre + PRE_IDENT_START, C1_IDENT_STARTS] = 1
+    pref1[[off_pre + PRE_RECEIVER_GAP, off_pre + PRE_RECEIVER_STAR_HEAD], C1_RECEIVER_GAPS] = 1
+    pref1[EMB_NONSPACE, [C1_RECEIVER_PUNCT_HEAD, C1_RECEIVER_PUNCT_TAIL]] = 1
+    pref1[EMB_IDENT, [C1_RECEIVER_PUNCT_HEAD, C1_RECEIVER_PUNCT_TAIL]] = -1
+    pref1[off_pre + PRE_RECEIVER_STAR_HEAD, C1_RECEIVER_PUNCT_HEAD] = -1
+    pref1[off_pre + PRE_RECEIVER_STAR_TAIL, C1_RECEIVER_PUNCT_TAIL] = -1
     trit_mats["pref1_proj"] = pref1
 
     gate1_w, gate1_s, gate1_b = _build_block0_gates(off_pre, off_pref1, line_comm, mid_comm)
@@ -682,6 +723,7 @@ def _build_block0(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndarra
     ]
     pref2[[G1_DOC_STAR, *extra_sl, G1_ZIG_RAW], C2_LEAD_VETO] = 1
     pref2_s[C2_LEAD_VETO] = float(2 * MAX_COLS)
+    pref2[G1_RECEIVER_OPEN, C2_RECEIVER_OPEN] = 1
     trit_mats["pref2_proj"], vecs_1d["pref2_proj_s"] = pref2, pref2_s
 
     off_pref2 = off_pref1 + N_GATE1
@@ -790,6 +832,7 @@ def _build_conv3_bank(
 
 
 _GROUP_TRANSITIONS = tuple(f"group_transition_{length}" for length in range(1, 6))
+_RECEIVER_TRANSITIONS = tuple(f"receiver_transition_{length}" for length in range(1, 6))
 
 
 def _build_conv7_bank(
@@ -896,17 +939,22 @@ def _build_conv7_bank(
     conv7_s[ch_brace], conv7_b[ch_brace] = 2.0, -1.0
     feat["lbrace_code_eol"] = (2, ch_brace)
 
-    for length, name in enumerate(_GROUP_TRANSITIONS, 1):
-        channel = ch_brace + length
-        left = (conv7_w.shape[0] - length - 2) // 2
-        right = left + length + 1
-        positions = [(left, HC_RP_EDGE), (right, HC_LP_EDGE)]
-        positions.extend((tap, HC_ID) for tap in range(left + 1, right))
-        _punct_filter(
-            conv7_w, conv7_s, conv7_b, channel, positions, [(3, HC_IN_GRP)],
-        )
-        feat[name] = (2, channel)
-    return conv7_w, conv7_s, conv7_b, ch_brace + 1 + len(_GROUP_TRANSITIONS)
+    channel = ch_brace + 1
+    for names, left_edge, right_edge in (
+        (_GROUP_TRANSITIONS, HC_RP_EDGE, HC_LP_EDGE),
+        (_RECEIVER_TRANSITIONS, HC_RECEIVER_EDGE, HC_LP),
+    ):
+        for length, name in enumerate(names, 1):
+            left = (conv7_w.shape[0] - length - 2) // 2
+            right = left + length + 1
+            positions = [(left, left_edge), (right, right_edge)]
+            positions.extend((tap, HC_ID) for tap in range(left + 1, right))
+            _punct_filter(
+                conv7_w, conv7_s, conv7_b, channel, positions, [(3, HC_IN_GRP)],
+            )
+            feat[name] = (2, channel)
+            channel += 1
+    return conv7_w, conv7_s, conv7_b, channel
 
 
 def _build_multiline_gates(
@@ -1001,9 +1049,15 @@ def _build_line_rules() -> list[LineRule]:
         ("mid_top_semi", 1.2), ("mid_top_semi_sp", 1.2),
         ("rparen_stmt", 1.10), ("cols_ge96", 0.45), ("kv_id_row", -1.5),
     ]
-    unpacked_header = [("lbrace_code_eol", 4.0), ("top_semi", -4.0), ("rparen_stmt", -1.0)]
+    receiver_veto = float(MAX_COLS)
+    header_gate = 2.0 * receiver_veto
+    unpacked_header = [
+        ("lbrace_code_eol", header_gate), ("top_semi", -header_gate), ("rparen_stmt", -1.0),
+        *((name, receiver_veto) for name in _RECEIVER_TRANSITIONS),
+    ]
     packed_header_veto = 4.0
     group_transitions = [(name, 1.0) for name in _GROUP_TRANSITIONS]
+    group_transitions.extend((name, -receiver_veto) for name in _RECEIVER_TRANSITIONS)
     stmt_ops = [
         ("spaced_assign", 1.2), ("colon_assign", 1.2), ("plus_assign", 1.2),
         ("minus_assign", 1.2), ("func_call", 1.0), ("inc_op", 1.0), ("dec_op", 1.0),
@@ -1120,7 +1174,7 @@ def _build_line_rules() -> list[LineRule]:
         ([("spaced_ternary", 1.0)], -1.2, Z_NESTED_TERNARY, 1.6),
         (packed_terms, -1.65, Z_PACKED_STMTS, 1.5),
         *clamp01(
-            unpacked_header, 1.0, Z_PACKED_HEADER_MARGIN,
+            unpacked_header, header_gate - 3.0, Z_PACKED_HEADER_MARGIN,
             gain=packed_header_veto, cap=packed_header_veto,
         ),
         (group_transitions, -1.0, Z_PACKED_HEADER_MARGIN, -packed_header_veto),
