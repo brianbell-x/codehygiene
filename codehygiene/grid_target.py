@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-# Block 0 per-cell channel indices synchronized with compile.py (N_HC = 68)
+# Block 0 per-cell channel indices synchronized with compile.py (N_HC = 71)
 _HC_COMM = 1
 _HC_STR = 46
 _WINDOW_PAD = 36
