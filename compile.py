@@ -1735,7 +1735,7 @@ _BUILTIN_SMOKE_PAIRS: tuple[tuple[str, str, str], ...] = (
     ),
 )
 
-_DEFAULT_BLUEPRINT_PATH = Path(__file__).with_name(".codex-notes") / "evals" / "evals.json"
+_DEFAULT_BLUEPRINT_PATH = Path(__file__).with_name(".agent-notes") / "evals" / "evals.json"
 
 
 def _load_precompile_grid_blueprint(
