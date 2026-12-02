@@ -968,9 +968,12 @@ def _build_line_rules() -> list[LineRule]:
         ("sig_colon", 2.0), ("sig_thin_arr", 2.0), ("sig_fat_arr", 2.0), ("sig_brace", 2.0),
         ("depth_ge8", -6.0),
     ]
+    header_gate = float(MAX_COLS)
+    header_packed_terms = [
+        ("mid_top_semi", 1.2), ("mid_top_semi_sp", 1.2), ("cols_ge96", 0.45), ("kv_id_row", -1.5),
+    ]
     packed_terms = [
-        ("mid_top_semi", 1.2), ("mid_top_semi_sp", 1.2),
-        ("rparen_stmt", 1.10), ("cols_ge96", 0.45), ("kv_id_row", -1.5),
+        *header_packed_terms, ("rparen_stmt", 1.10), ("lbrace_eol", -header_gate),
     ]
     stmt_ops = [
         ("spaced_assign", 1.2), ("colon_assign", 1.2), ("plus_assign", 1.2),
@@ -1087,6 +1090,10 @@ def _build_line_rules() -> list[LineRule]:
         ([("chain_call", 1.0), ("chain_idx", 1.0)], -0.45, Z_CHAIN_CALLS, 0.55),
         ([("spaced_ternary", 1.0)], -1.2, Z_NESTED_TERNARY, 1.6),
         (packed_terms, -1.65, Z_PACKED_STMTS, 1.5),
+        (
+            [*header_packed_terms, ("lbrace_eol", header_gate)],
+            -1.65 - header_gate, Z_PACKED_STMTS, 1.5,
+        ),
         ([("cols_ge96", 1.0)], -0.55, Z_OVER_96, 0.35),
         *clamp01([("cols_ge110", 1.0)], 0.80, Z_OVER_110, 0.55),
         ([("deep_group", 1.0)], -9.0, Z_DEEP_INLINE_GRP, 0.5),
