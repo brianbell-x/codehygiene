@@ -46,10 +46,10 @@ _RIBBON_GUARD = 6
 _POW3 = 3 ** np.arange(5, dtype=np.uint8)
 
 _CODE_EXTS = frozenset({
-    ".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".c", ".h",
-    ".cc", ".cpp", ".cxx", ".hpp", ".rs", ".go", ".zig", ".java", ".cs", ".lua",
-    ".rb", ".php", ".swift", ".kt", ".kts", ".scala", ".sh", ".sql", ".pl",
-    ".pm", ".vb", ".f90", ".f95", ".f03", ".f08", ".m",
+    ".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".jsx",
+    ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".rs", ".go", ".zig",
+    ".java", ".cs", ".lua", ".rb", ".php", ".swift", ".kt", ".kts", ".scala", ".sh",
+    ".bash", ".sql", ".pl", ".pm", ".vb", ".f90", ".f95", ".f03", ".f08", ".m",
 })
 _SKIP_DIRS = frozenset({
     ".git", ".hg", ".svn", "__pycache__", "node_modules", "target",
@@ -761,6 +761,8 @@ def _expand_paths(specs: list[str]) -> list[Path]:
                 or (not is_glob and (not path.suffix or not path.exists()))
             ):
                 expanded.append(path)
+            elif not is_glob:
+                print(f"codehygiene: skipped {spec} (unsupported extension)", file=sys.stderr)
     return expanded
 
 

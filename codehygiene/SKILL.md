@@ -48,7 +48,7 @@ sync.go  0.233/1 -> 0.881/1
 - Silhouette rows: `■` stands for two bytes of code; brackets and `;:,=` are kept; indentation is drawn at half width. `<-N` or `<-a..b` names the source lines a target row came from. Rows without `<-` are unchanged context.
 - Read the target as a shape to aim for (here: lines 4–8 collapse into two guard rows and the send loop moves up two levels), not as code to paste. Squiggle `kind` names appear only in `--json`.
 
-Supported extensions (`20+` languages): `.py`, `.pyi`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.rs`, `.go`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.zig`, `.java`, `.cs`, `.rb`, `.swift`, `.kt`, `.kts`, `.scala`, `.sql`, `.pl`, `.pm`, `.vb`, `.f90`, `.f95`, `.f03`, `.f08`, `.m`, `.lua`, `.php`, `.sh`. Files with other extensions are skipped, also when passed by name or glob. Extensionless files passed by name, such as scripts, and stdin are still scored.
+Supported extensions (`20+` languages): `.py`, `.pyi`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.rs`, `.go`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.zig`, `.java`, `.cs`, `.rb`, `.swift`, `.kt`, `.kts`, `.scala`, `.sql`, `.pl`, `.pm`, `.vb`, `.f90`, `.f95`, `.f03`, `.f08`, `.m`, `.lua`, `.php`, `.sh`, `.bash`. The CLI skips other extensions. It scores stdin and extensionless files passed by name.
 
 ## Workflow
 
