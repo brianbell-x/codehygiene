@@ -479,6 +479,7 @@ def _build_block0_preconv() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
     pre_w[[0, 1], EMB_IDENT, PRE_IDENT_START] = [-1, 1]
     pre_w[[0, 1, 2], [EMB_IDENT, EMB_SPACE, EMB_LPAREN], PRE_RECEIVER_OPEN] = 1
+    pre_w[1, [EMB_COL_IND4, EMB_COL_GE8], PRE_RECEIVER_OPEN] = [1, -1]
     pre_w[[0, 1, 2], [EMB_IDENT, EMB_SPACE, EMB_IDENT], PRE_RECEIVER_GAP] = 1
     pre_w[[0, 1, 2], [EMB_IDENT, EMB_SPACE, EMB_STAR], PRE_RECEIVER_STAR_HEAD] = 1
     pre_w[[0, 1, 2], [EMB_SPACE, EMB_STAR, EMB_IDENT], PRE_RECEIVER_STAR_TAIL] = 1
@@ -488,7 +489,7 @@ def _build_block0_preconv() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     pre_w[[0, 1, 2], [EMB_IDENT, EMB_RBRK, EMB_RPAREN], PRE_TYPE_ARGS_CLOSE] = 1
     pre_w[[0, 1, 2], [EMB_IDENT, EMB_COMMA, EMB_SPACE], PRE_TYPE_ARGS_SEP] = 1
     pre_s[PRE_RECEIVER_OPEN] = float(MAX_COLS)
-    pre_b[PRE_RECEIVER_OPEN] = -2.0 * MAX_COLS
+    pre_b[PRE_RECEIVER_OPEN] = -3.0 * MAX_COLS
     pre_b[PRE_METHOD_OPEN] = -1.0
     pre_b[[
         PRE_RECEIVER_GAP, PRE_RECEIVER_STAR_HEAD, PRE_RECEIVER_STAR_TAIL, PRE_RECEIVER_CLOSE,

@@ -32,7 +32,7 @@
     - `codehygiene/__main__.py` — Supports both `python3 -m codehygiene` and direct PEP 338 skill-directory execution (`python3 "<SKILL_DIR>"`).
     - `codehygiene/SKILL.md` — Agent skill definition discovered directly by `npx skills add brianbell-x/codehygiene`.
     - `compile.py` — Deterministic Weight-Space Program verifying compile-time zero-vocabulary matrix proofs (`verify_zero_vocabulary_invariance`), built-in 6-kind smoke grids (`verify_builtin_smoke_grids`), and (when `.agent-notes/evals/evals.json` is present) all `36` paired pre-compilation 2D byte-grid boundary patterns (`72` grids) before compiling `30` `{-1, 0, +1}` matrices (`470,087` trits packed at 5 trits/byte) and `4,899` 1D scale/bias scalars (`42` vectors) into `codehygiene/weights.npz`.
-    - `codehygiene/weights.npz` — Compiled `8.58 KiB` (`8,781` bytes, `1.58-bit` ternary) checkpoint loaded at runtime.
+    - `codehygiene/weights.npz` — Compiled `8.58 KiB` (`8,789` bytes, `1.58-bit` ternary) checkpoint loaded at runtime.
     - `codehygiene/engine.js` — Pure-JavaScript (`Float32Array`) neural scorer unpacking `weights.npz` directly in browsers and Node with exact numerical parity against `codehygiene/__init__.py`.
   - **Private workspace suites (`.agent-notes/`):**
     - `.agent-notes/evals/` — Privatized version-tagged **Tier 1** offline evaluation dataset (`evals.json`), runner (`run_evals.py`), and guide (`README.md`). Add each reported false positive to `.agent-notes/evals/evals.json` (`regressions`) with clean variants and recall guards before repairing its circuit.
