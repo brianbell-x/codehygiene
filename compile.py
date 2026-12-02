@@ -102,7 +102,7 @@ N_PAREN_SUF = 2 * N_PAREN_STEPS
 N_EXTRA_LINE_CONV = 4
 N_ML_IN = 8
 
-# Named geometric residual stream Z registers (89 line stats + 120 SimHash dims = 209 channels)
+# Named geometric residual stream Z registers (90 line stats + 120 SimHash dims = 210 channels)
 (
     Z_ACTIVE, Z_HAS_CODE, Z_PURE_COMMENT, Z_SHORT_COMMENT, Z_PARAGRAPH_BREAK,
     Z_INDENT, Z_DEPTH10, Z_DEPTH12, Z_DEPTH20, Z_DEPTH24,
@@ -133,9 +133,9 @@ Z_IN_DOC, Z_IN_PAREN, Z_PREV_COMMENT, Z_STEP_IN = 39, 40, 41, 42
     Z_SMOOTH_NEST_2SP, Z_SMOOTH_LADDER, Z_SMOOTH_WALL, Z_SMOOTH_COMM_CODE,
 ) = range(77, 84)
 (
-    Z_ISS_NESTING, Z_ISS_LAYOUT, Z_ISS_CLONE, Z_ISS_LADDER, Z_ISS_COMMENT,
-) = range(84, 89)
-N_LMLP2 = 89
+    Z_ISS_NESTING, Z_ISS_LAYOUT, Z_ISS_CLONE, Z_ISS_LADDER, Z_ISS_COMMENT, Z_PACKED_HEADER_VETO,
+) = range(84, 90)
+N_LMLP2 = 90
 SKETCH_DIM = 40
 N_Z = N_LMLP2 + 3 * SKETCH_DIM
 Z_CODE_SKETCH = N_LMLP2
@@ -742,6 +742,7 @@ def _build_conv3_bank(
         ("comma_eol", [(1, HC_COM)], [(2, HC_ACT)], True, False),
         ("colon_eol", [(1, HC_COL)], [(0, HC_COL), (2, HC_ACT)], True, False),
         ("lbrace_eol", [(1, HC_LB)], [(2, HC_ACT)], True, False),
+        ("top_semi", [(1, HC_SEM)], [(1, HC_IN_GRP)], True, False),
         ("lead_rbrace", [(1, HC_LEAD), (1, HC_RB)], [], True, False),
         ("col0_nonspace", [(1, HC_FNS)], [(0, HC_ACT)], False, False),
         ("top_pascal", [(0, HC_SPACE), (1, HC_UP)], [(1, HC_IN_GRP)], True, False),
@@ -877,7 +878,14 @@ def _build_conv7_bank(
     for offset, (name, pos_sp, neg_sp, is_code, is_comm) in enumerate(c7_specs, 2):
         _punct_filter(conv7_w, conv7_s, conv7_b, offset, pos_sp, neg_sp, code=is_code, comm=is_comm)
         feat[name] = (2, offset)
-    return conv7_w, conv7_s, conv7_b, 2 + len(c7_specs)
+
+    ch_brace = 2 + len(c7_specs)
+    conv7_w[3, [HC_LB, HC_COMM, HC_STR], ch_brace] = [1, -1, -1]
+    conv7_w[4:6, HC_CNS, ch_brace] = -1
+    conv7_w[6, [HC_ACT, HC_SL_C], ch_brace] = [-1, 1]
+    conv7_s[ch_brace], conv7_b[ch_brace] = 2.0, -1.0
+    feat["lbrace_code_eol"] = (2, ch_brace)
+    return conv7_w, conv7_s, conv7_b, ch_brace + 1
 
 
 def _build_multiline_gates(
@@ -949,7 +957,7 @@ def _build_multiline_gates(
 
 
 def _build_line_rules() -> list[LineRule]:
-    """Build declarative zero-word geometric line rules populating Z[0..38]."""
+    """Build declarative zero-word geometric line rules from pooled column features."""
     dir_veto = [("directive_nosp", -float(MAX_COLS)), ("directive_plus", -float(MAX_COLS))]
     doc_veto = [("doc_slash3", -4.0), ("doc_bang", -4.0), ("doc_block_line", -4.0), *dir_veto]
     pure_comm = [("lower_chars", 0.5), ("upper_chars", 0.5), ("code_chars", -5.0), *dir_veto]
@@ -968,13 +976,12 @@ def _build_line_rules() -> list[LineRule]:
         ("sig_colon", 2.0), ("sig_thin_arr", 2.0), ("sig_fat_arr", 2.0), ("sig_brace", 2.0),
         ("depth_ge8", -6.0),
     ]
-    header_gate = float(MAX_COLS)
-    header_packed_terms = [
-        ("mid_top_semi", 1.2), ("mid_top_semi_sp", 1.2), ("cols_ge96", 0.45), ("kv_id_row", -1.5),
-    ]
     packed_terms = [
-        *header_packed_terms, ("rparen_stmt", 1.10), ("lbrace_eol", -header_gate),
+        ("mid_top_semi", 1.2), ("mid_top_semi_sp", 1.2),
+        ("rparen_stmt", 1.10), ("cols_ge96", 0.45), ("kv_id_row", -1.5),
     ]
+    unpacked_header = [("lbrace_code_eol", 4.0), ("top_semi", -4.0), ("rparen_stmt", -1.0)]
+    packed_header_veto = 4.0
     stmt_ops = [
         ("spaced_assign", 1.2), ("colon_assign", 1.2), ("plus_assign", 1.2),
         ("minus_assign", 1.2), ("func_call", 1.0), ("inc_op", 1.0), ("dec_op", 1.0),
@@ -1090,9 +1097,9 @@ def _build_line_rules() -> list[LineRule]:
         ([("chain_call", 1.0), ("chain_idx", 1.0)], -0.45, Z_CHAIN_CALLS, 0.55),
         ([("spaced_ternary", 1.0)], -1.2, Z_NESTED_TERNARY, 1.6),
         (packed_terms, -1.65, Z_PACKED_STMTS, 1.5),
-        (
-            [*header_packed_terms, ("lbrace_eol", header_gate)],
-            -1.65 - header_gate, Z_PACKED_STMTS, 1.5,
+        *clamp01(
+            unpacked_header, 1.0, Z_PACKED_HEADER_VETO,
+            gain=packed_header_veto, cap=packed_header_veto,
         ),
         ([("cols_ge96", 1.0)], -0.55, Z_OVER_96, 0.35),
         *clamp01([("cols_ge110", 1.0)], 0.80, Z_OVER_110, 0.55),
@@ -1439,14 +1446,10 @@ def _build_ctx_mlp1(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndar
         ([(Z_PURE_COMMENT, 1), (Z_COMM_CODE_CUE, 1), (Z_LOCAL_COMM_CODE, 1), (Z_LOCAL_PROSE, -1),
           (Z_COMM_FENCE, -1), (Z_NEAR_FENCE, -1), (Z_DOC_OR_CODE_VETO, -1), (Z_IN_DOC, -1)],
          2.15, Z_RAW_COMM_CODE, 3.5),
-
-        ([(Z_CHAIN_CALLS, 1), (Z_NESTED_TERNARY, 1), (Z_PACKED_STMTS, 1),
-          (Z_OVER_96, 1), (Z_OVER_110, 1), (Z_DEEP_INLINE_GRP, 1),
-          (Z_IS_DATA_ROW, -1), (Z_IN_DOC, -1)],
-         1.05, Z_ISS_DENSE, 2.2),
     ]
 
-    n_cm1 = 2 * len(ctx1_rules)
+    packed_veto_unit = 2 * len(ctx1_rules)
+    n_cm1 = packed_veto_unit + 2
     cm1_w = np.zeros((N_Z, n_cm1), dtype=np.int8)
     cm1_s = np.ones((n_cm1,), dtype=np.float32)
     cm1_b = np.zeros((n_cm1,), dtype=np.float32)
@@ -1460,6 +1463,10 @@ def _build_ctx_mlp1(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndar
         cm1_s[[unit, unit + 1]] = slope
         cm1_b[[unit, unit + 1]] = [-thresh * slope, -thresh * slope - 1.0]
         cm1_2w[[unit, unit + 1], dst_z] = [1, -1]
+
+    cm1_w[Z_PACKED_STMTS, packed_veto_unit:] = 1
+    cm1_w[Z_PACKED_HEADER_VETO, packed_veto_unit] = -1
+    cm1_2w[packed_veto_unit:, Z_PACKED_STMTS] = [1, -1]
 
     trit_mats["cmlp1_w"], vecs_1d["cmlp1_s"], vecs_1d["cmlp1_b"] = cm1_w, cm1_s, cm1_b
     trit_mats["cmlp1_2_w"], vecs_1d["cmlp1_2_b"] = cm1_2w, cm1_2b
@@ -1541,6 +1548,10 @@ def _build_ctx_mlp2(trit_mats: dict[str, np.ndarray], vecs_1d: dict[str, np.ndar
         ([(Z_RAW_COMM_CODE, 1), (Z_SMOOTH_COMM_CODE, 1), (Z_COMM_FENCE, -1),
           (Z_NEAR_FENCE, -1), (Z_IN_DOC, -1)],
          1.30, Z_ISS_COMMENT, 9.0),
+
+        ([(Z_CHAIN_CALLS, 1), (Z_NESTED_TERNARY, 1), (Z_PACKED_STMTS, 1),
+          (Z_OVER_96, 1), (Z_OVER_110, 1), (Z_DEEP_INLINE_GRP, 1),
+          (Z_IS_DATA_ROW, -1), (Z_IN_DOC, -1)], 1.05, Z_ISS_DENSE, 2.2),
     ]
 
     n_cm2 = 2 * len(ctx2_rules)
