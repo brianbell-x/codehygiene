@@ -1,4 +1,4 @@
-"""codehygiene v0.7.0 — Zero-vocabulary 1.58-bit ternary model for code geometry and structure."""
+"""codehygiene v0.8.0 — Zero-vocabulary 1.58-bit ternary model for code geometry and structure."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-__version__ = "0.7.0"
+__version__ = "0.8.0"
 __all__ = [
     "MAX_COLS",
     "MAX_REL_DIST",
@@ -30,6 +30,7 @@ __all__ = [
     "project_target_grid",
     "render_report",
     "rl_reward",
+    "run_pack",
     "score",
     "unpack_ternary_archive",
 ]
@@ -46,10 +47,10 @@ _RIBBON_GUARD = 6
 _POW3 = 3 ** np.arange(5, dtype=np.uint8)
 
 _CODE_EXTS = frozenset({
-    ".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".c", ".h",
-    ".cc", ".cpp", ".cxx", ".hpp", ".rs", ".go", ".zig", ".java", ".cs", ".lua",
-    ".rb", ".php", ".swift", ".kt", ".kts", ".scala", ".sh", ".sql", ".pl",
-    ".pm", ".vb", ".f90", ".f95", ".f03", ".f08", ".m",
+    ".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".jsx",
+    ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".rs", ".go", ".zig",
+    ".java", ".cs", ".lua", ".rb", ".php", ".swift", ".kt", ".kts", ".scala", ".sh",
+    ".bash", ".sql", ".pl", ".pm", ".vb", ".f90", ".f95", ".f03", ".f08", ".m",
 })
 _SKIP_DIRS = frozenset({
     ".git", ".hg", ".svn", "__pycache__", "node_modules", "target",
@@ -75,6 +76,13 @@ _RL_KIND_SEVERITY = {
     "comment_echo": 0.18,
 }
 
+_PACK_MESSAGES = {
+    "mutable_scope_entanglement": "Many variables mutated across branches inside one loop scope",
+    "non_monotonic_loop_and_cursor_mutation": "Loop cursor mutated non-monotonically inside a branch",
+    "phase_interleaved_monolith": "Single function mixes I/O, parsing, compute, or abrupt exits",
+}
+_BUNDLED_PACKS = {"behavioral": "behavioral.wsp"}
+
 _CONV_BANKS = ("conv3", "conv7", "sketch")
 _ANSI = ("\033[1m", "\033[2m", "\033[33m", "\033[32m", "\033[31m", "\033[0m")
 
@@ -94,13 +102,17 @@ class Result:
     score: float
     squiggles: list[Squiggle]
     line_probs: np.ndarray
+    pack_scores: dict[str, dict[str, float]] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         items = [
             {**asdict(sq), "probability": round(sq.probability, 4)}
             for sq in self.squiggles
         ]
-        return {"score": round(self.score, 4), "squiggles": items}
+        payload: dict[str, Any] = {"score": round(self.score, 4), "squiggles": items}
+        if self.pack_scores:
+            payload["pack_scores"] = self.pack_scores
+        return payload
 
 
 @dataclass(frozen=True)
@@ -436,22 +448,50 @@ def _sink_attn(
     return merged.transpose(1, 0, 2).reshape(num_lines, -1) @ wo
 
 
+_UNICODE_WS = frozenset({
+    0x00A0, 0x1680, *range(0x2000, 0x200B), 0x202F, 0x205F, 0x3000, 0xFEFF,
+})
+
+
+def _encode_line_bytes(raw_line: str) -> np.ndarray:
+    """Encode one raw line into 7-bit bytes, preserving tabs (9) and Unicode spaces (31)."""
+    if "\t" not in raw_line and raw_line.isascii():
+        clipped = raw_line[:MAX_COLS]
+        codes = np.frombuffer(clipped.encode("ascii"), dtype=np.uint8)
+        return np.where(codes == 0, 32, codes)
+
+    out = bytearray()
+    col = 0
+    for ch in raw_line:
+        if col >= MAX_COLS:
+            break
+        if ch == "\t":
+            pad = min(2 - (col % 2), MAX_COLS - col)
+            out.extend((9,) * pad)
+            col += pad
+            continue
+        code_pt = ord(ch)
+        if code_pt in _UNICODE_WS:
+            out.append(31)
+        elif code_pt > 127:
+            out.append(127)
+        else:
+            out.append(code_pt or 32)
+        col += 1
+    return np.frombuffer(out, dtype=np.uint8)
+
+
 def encode_byte_grid(code: str, max_lines: int | None = None) -> tuple[np.ndarray, list[str]]:
     """Convert raw source text into a `(lines, 128)` uint8 grid of 7-bit ASCII codes."""
-    all_lines = code.expandtabs(2).splitlines() or [""]
-    lines = all_lines[:max_lines] if max_lines is not None else all_lines
-    grid = np.zeros((len(lines), MAX_COLS), dtype=np.uint8)
-    for row, text in enumerate(lines):
-        if not text:
-            continue
-        clipped = text[:MAX_COLS]
-        if clipped.isascii():
-            codes = np.frombuffer(clipped.encode("ascii"), dtype=np.uint8)
-        else:
-            codes = np.fromiter(
-                (127 if ord(ch) > 127 else ord(ch) for ch in clipped), dtype=np.uint8
-            )
-        grid[row, : len(codes)] = np.where(codes == 0, 32, codes)
+    raw_lines = code.splitlines() or [""]
+    if max_lines is not None:
+        raw_lines = raw_lines[:max_lines]
+    lines = [line.expandtabs(2) for line in raw_lines]
+    grid = np.zeros((len(raw_lines), MAX_COLS), dtype=np.uint8)
+    for row, text in enumerate(raw_lines):
+        if text:
+            codes = _encode_line_bytes(text)
+            grid[row, : len(codes)] = codes
     return grid, lines
 
 
@@ -616,25 +656,107 @@ def _collect_squiggles(
     return squiggles
 
 
+def _resolve_pack_path(pack_or_path: str | Path) -> tuple[str, Path]:
+    key = str(pack_or_path)
+    if key in _BUNDLED_PACKS:
+        return key, Path(__file__).with_name(_BUNDLED_PACKS[key])
+    target = Path(pack_or_path)
+    if not target.is_file():
+        raise FileNotFoundError(f"Weight pack not found: {pack_or_path}")
+    return target.stem, target
+
+
+@lru_cache(maxsize=8)
+def _load_pack_module(path_str: str) -> Any:
+    wsp = _load_submodule("wsp")
+    return wsp.load(path_str)
+
+
+def _collect_pack_squiggles(
+    lines: list[str], line_probs: dict[str, np.ndarray], threshold: float
+) -> list[Squiggle]:
+    squiggles: list[Squiggle] = []
+    for head_name, probs in line_probs.items():
+        base_kind = head_name.split(".")[-1]
+        msg = _PACK_MESSAGES.get(base_kind, f"Weight pack diagnostic: {head_name}")
+        for idx in range(min(len(lines), len(probs))):
+            prob = float(probs[idx])
+            if prob < threshold:
+                continue
+            raw_line = lines[idx]
+            stripped = raw_line.lstrip(" ")
+            col_start = len(raw_line) - len(stripped) + 1 if stripped else 1
+            squiggles.append(
+                Squiggle(
+                    line=idx + 1,
+                    col_start=col_start,
+                    col_end=max(col_start, len(raw_line)),
+                    probability=prob,
+                    kind=head_name,
+                    message=msg,
+                )
+            )
+    return squiggles
+
+
+def run_pack(
+    code: str,
+    pack: str | Path = "behavioral",
+    *,
+    threshold: float = 0.55,
+) -> dict[str, Any]:
+    """Run a bundled or custom `.wsp` weight pack on `code` via `microwsp`."""
+    label, target = _resolve_pack_path(pack)
+    mod = _load_pack_module(str(target.resolve()))
+    wsp = _load_submodule("wsp")
+    out = wsp.run(mod, code)
+    lines = [line.expandtabs(2) for line in (code.splitlines() or [""])]
+    return {
+        "pack": label,
+        "scores": {k: round(float(v), 4) for k, v in out["scores"].items()},
+        "squiggles": _collect_pack_squiggles(lines, out["line_probs"], threshold),
+    }
+
+
 def score(
     code: str,
     *,
     threshold: float = 0.55,
     weights: dict[str, np.ndarray] | None = None,
+    packs: tuple[str, ...] | list[str] = (),
+    extra_weights: tuple[str | Path, ...] | list[str | Path] = (),
 ) -> Result:
     """Score `code` and return overall geometric cleanliness and line squiggles."""
     grid, lines = encode_byte_grid(code)
     line_probs, doc_score = _forward(weights or load_weights(), grid)
+    squiggles = _collect_squiggles(lines, line_probs, threshold)
+    pack_specs = [*packs, *extra_weights]
+    if not pack_specs:
+        return Result(score=doc_score, squiggles=squiggles, line_probs=line_probs)
+
+    pack_scores: dict[str, dict[str, float]] = {}
+    for spec in pack_specs:
+        pack_res = run_pack(code, spec, threshold=threshold)
+        pack_scores[pack_res["pack"]] = pack_res["scores"]
+        squiggles.extend(pack_res["squiggles"])
+    squiggles.sort(key=lambda sq: (sq.line, -sq.probability, sq.kind))
     return Result(
         score=doc_score,
-        squiggles=_collect_squiggles(lines, line_probs, threshold),
+        squiggles=squiggles,
         line_probs=line_probs,
+        pack_scores=pack_scores,
     )
 
 
-def lint(code: str, *, threshold: float = 0.55) -> list[Squiggle]:
+def lint(
+    code: str,
+    *,
+    threshold: float = 0.55,
+    packs: tuple[str, ...] | list[str] = (),
+    extra_weights: tuple[str | Path, ...] | list[str | Path] = (),
+) -> list[Squiggle]:
     """Return active squiggles at or above `threshold`."""
-    return score(code, threshold=threshold).squiggles
+    return score(code, threshold=threshold, packs=packs, extra_weights=extra_weights).squiggles
 
 
 def _squiggle_event_load(squiggles: list[Squiggle], threshold: float = 0.55) -> float:
@@ -744,12 +866,25 @@ def _walk_dir(root: Path) -> list[Path]:
     return found
 
 
+def _is_glob(spec: str) -> bool:
+    return any(ch in spec for ch in "*?[")
+
+
 def _expand_paths(specs: list[str]) -> list[Path]:
     expanded: list[Path] = []
     for spec in specs:
-        matches = sorted(Path().glob(spec)) if any(ch in spec for ch in "*?[") else [Path(spec)]
+        is_glob = _is_glob(spec)
+        matches = sorted(Path().glob(spec)) if is_glob else [Path(spec)]
         for path in matches:
-            expanded.extend(_walk_dir(path) if path.is_dir() else [path])
+            if path.is_dir():
+                expanded.extend(_walk_dir(path))
+            elif (
+                path.suffix.lower() in _CODE_EXTS
+                or (not is_glob and (not path.suffix or not path.exists()))
+            ):
+                expanded.append(path)
+            elif not is_glob:
+                print(f"codehygiene: skipped {spec} (unsupported extension)", file=sys.stderr)
     return expanded
 
 
@@ -771,6 +906,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="codehygiene", description=desc)
     parser.add_argument("files", nargs="*", help="Files, directories, or globs (stdin if piped)")
     parser.add_argument("-t", "--threshold", type=float, default=0.55, help="Squiggle threshold")
+    parser.add_argument(
+        "--pack", action="append", default=[], metavar="NAME",
+        help="Run a bundled .wsp pack alongside core geometry (e.g. behavioral)",
+    )
+    parser.add_argument(
+        "--weights", action="append", default=[], metavar="PATH",
+        help="Run a custom or linked microwsp .wsp weight pack alongside core geometry",
+    )
     parser.add_argument("--check", action="store_true", help="Exit 1 when squiggles are found")
     parser.add_argument("--json", action="store_true", help="Output structured JSON")
     parser.add_argument("--no-color", action="store_true", help="Disable ANSI colors")
@@ -804,16 +947,32 @@ def main(argv: list[str] | None = None) -> int:
     else:
         targets = [("<stdin>", sys.stdin.read())]
     if not targets:
+        if args.json:
+            print("{}")
         return 0
 
     updater = _load_update_module()
     update_handle = updater.start_update_check(__version__, disabled=args.no_update_check)
-    runs = [(label, src, score(src, threshold=args.threshold)) for label, src in targets]
+    runs = [
+        (
+            label,
+            src,
+            score(src, threshold=args.threshold, packs=args.pack, extra_weights=args.weights),
+        )
+        for label, src in targets
+    ]
     exit_code = 1 if (args.check and any(res.squiggles for _, _, res in runs)) else 0
 
     if args.json:
         payloads = [_json_payload(src, args.threshold, res) for _, src, res in runs]
-        is_single = len(payloads) == 1 and (not args.files or not Path(args.files[0]).is_dir())
+        is_single = len(payloads) == 1 and (
+            not args.files
+            or (
+                len(args.files) == 1
+                and not _is_glob(args.files[0])
+                and not Path(args.files[0]).is_dir()
+            )
+        )
         labels = (lbl for lbl, _, _ in runs)
         body = payloads[0] if is_single else dict(zip(labels, payloads, strict=True))
         print(json.dumps(body, indent=2))

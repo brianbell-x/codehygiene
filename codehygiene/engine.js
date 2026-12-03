@@ -1,4 +1,4 @@
-/** codehygiene v0.7.0 — Pure-JavaScript Float32Array zero-vocabulary geometric scorer (exact parity with __init__.py). */
+/** codehygiene v0.8.0 — Pure-JavaScript Float32Array zero-vocabulary geometric scorer (exact parity with __init__.py). */
 
 const MAX_COLS = 128;
 const MAX_REL_DIST = 32;
@@ -257,6 +257,11 @@ export function loadWeights(url = "./weights.npz") {
   return cachedWeightsPromise;
 }
 
+const UNICODE_WS = new Set([
+  0x00a0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005,
+  0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x202f, 0x205f, 0x3000, 0xfeff,
+]);
+
 function expandTabsTwo(text) {
   if (!text.includes("\t")) {
     return text;
@@ -288,19 +293,33 @@ function splitPythonLines(text) {
 }
 
 export function encodeByteGrid(code, maxLines = null) {
-  const allLines = splitPythonLines(expandTabsTwo(code));
-  const lines = maxLines === null ? allLines : allLines.slice(0, maxLines);
-  const numLines = lines.length;
+  const allRaw = splitPythonLines(code);
+  const rawLines = maxLines === null ? allRaw : allRaw.slice(0, maxLines);
+  const lines = rawLines.map(expandTabsTwo);
+  const numLines = rawLines.length;
   const grid = new Uint8Array(numLines * MAX_COLS);
 
   for (let row = 0; row < numLines; row += 1) {
     let col = 0;
-    for (const ch of lines[row]) {
+    const rowOff = row * MAX_COLS;
+    for (const ch of rawLines[row]) {
       if (col >= MAX_COLS) {
         break;
       }
+      if (ch === "\t") {
+        const pad = Math.min(2 - (col % 2), MAX_COLS - col);
+        for (let idx = 0; idx < pad; idx += 1) {
+          grid[rowOff + col + idx] = 9;
+        }
+        col += pad;
+        continue;
+      }
       const codePoint = ch.codePointAt(0);
-      grid[row * MAX_COLS + col] = codePoint > 127 ? 127 : (codePoint || 32);
+      if (UNICODE_WS.has(codePoint)) {
+        grid[rowOff + col] = 31;
+      } else {
+        grid[rowOff + col] = codePoint > 127 ? 127 : (codePoint || 32);
+      }
       col += 1;
     }
   }

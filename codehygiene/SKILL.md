@@ -17,7 +17,7 @@ Passing tests, typecheckers, and formatters (`ruff`, `eslint`, `prettier`, `rust
 
 ## Run It
 
-The pure-NumPy runtime (`__init__.py`, `__main__.py`, `grid_target.py`) and `weights.npz` (`8.20 KiB` zero-vocabulary `1.58-bit` ternary model) are bundled inside `<SKILL_DIR>` (the directory containing this `SKILL.md`) and run offline across macOS, Linux, and Windows:
+The pure-NumPy runtime (`__init__.py`, `__main__.py`, `grid_target.py`, `wsp.py`) and `weights.npz` (`10.08 KiB` zero-vocabulary `1.58-bit` ternary model, plus optional `7.57 KiB` `behavioral.wsp` pack) are bundled inside `<SKILL_DIR>` (the directory containing this `SKILL.md`) and run offline across macOS, Linux, and Windows:
 
 ```bash
 python3 "<SKILL_DIR>" <touched-files> --check --no-color
@@ -26,7 +26,8 @@ python3 "<SKILL_DIR>" <touched-files> --check --no-color
 - Active virtualenv, conda, or Windows `python`: `python "<SKILL_DIR>" <touched-files> --check --no-color`
 - Environments without `numpy` preinstalled: `uv run --with numpy "<SKILL_DIR>/__init__.py" <touched-files> --check --no-color`
 - Installed on `PATH`: `codehygiene <touched-files> --check --no-color`
-- Structured JSON output (`{"score": ..., "squiggles": [...]}`, plus `target_score` and `target_grid` when a cleaner grid is found): pass `--json`
+- Optional stateful behavioral pack (`mutable_scope_entanglement`, `non_monotonic_loop_and_cursor_mutation`, `phase_interleaved_monolith`) or custom `microwsp` packs: pass `--pack behavioral` or `--weights path/to/team.wsp`
+- Structured JSON output (`{"score": ..., "squiggles": [...]}`, plus `target_score`, `target_grid`, and `pack_scores` when active): pass `--json`
 
 Under `--check`, clean files print nothing and exit `0`. A flagged file prints its score, the flagged lines (`N!|`), and a `target:` silhouette that the model has verified scores cleaner:
 
@@ -48,7 +49,7 @@ sync.go  0.233/1 -> 0.881/1
 - Silhouette rows: `■` stands for two bytes of code; brackets and `;:,=` are kept; indentation is drawn at half width. `<-N` or `<-a..b` names the source lines a target row came from. Rows without `<-` are unchanged context.
 - Read the target as a shape to aim for (here: lines 4–8 collapse into two guard rows and the send loop moves up two levels), not as code to paste. Squiggle `kind` names appear only in `--json`.
 
-Supported extensions (`20+` languages): `.py`, `.pyi`, `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.rs`, `.go`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.zig`, `.java`, `.cs`, `.rb`, `.swift`, `.kt`, `.kts`, `.scala`, `.sql`, `.pl`, `.pm`, `.vb`, `.f90`, `.f95`, `.f03`, `.f08`, `.m`, `.lua`, `.php`, `.sh`.
+Supported extensions (`20+` languages): `.py`, `.pyi`, `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.rs`, `.go`, `.c`, `.h`, `.cc`, `.cpp`, `.cxx`, `.hpp`, `.hh`, `.hxx`, `.zig`, `.java`, `.cs`, `.rb`, `.swift`, `.kt`, `.kts`, `.scala`, `.sql`, `.pl`, `.pm`, `.vb`, `.f90`, `.f95`, `.f03`, `.f08`, `.m`, `.lua`, `.php`, `.sh`, `.bash`. The CLI skips other extensions. It scores stdin and extensionless files passed by name.
 
 ## Workflow
 

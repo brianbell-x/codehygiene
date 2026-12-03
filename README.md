@@ -1,10 +1,11 @@
 # codehygiene
 
-An offline structural linter for 20+ languages in one 8 KB model.
+An offline structural linter for 20+ languages in one 10 KB model.
 
 - **No parsers or config:** runs in NumPy, Node, or a browser, even on partial snippets.
 - **Beyond formatters:** catches structural clutter formatters leave intact, including unbroken code walls and comments that restate code, without policing names or domain conventions.
 - **Built for coding agents:** prints a score, flagged lines, and a cleaner target shape instead of a bare rule code.
+- **Optional weight packs:** add `--pack behavioral` (7.6 KB) for stateful smells (tangled variables, mid-loop cursor edits, mixed-phase monoliths) or `--weights team.wsp` for custom `microwsp` packs.
 
 Source is read as a grid of bytes, not words. The ternary weights are programmed in [`compile.py`](compile.py), not trained.
 
@@ -21,8 +22,9 @@ uvx --from git+https://github.com/brianbell-x/codehygiene codehygiene path/to/fi
 ## Use
 
 ```bash
-codehygiene changed.py --check   # exit 1 if anything is flagged
-codehygiene src/ --json          # machine-readable results
+codehygiene changed.py --check                   # exit 1 if anything is flagged
+codehygiene changed.py --pack behavioral --check # also run stateful behavioral pack
+codehygiene src/ --json                          # machine-readable results
 ```
 
 Clean files print nothing. A flagged file prints its score, the flagged lines, and a target shape that scores cleaner:

@@ -1,4 +1,4 @@
-"""codehygiene v0.7.0 — Periodic 12-hour release check against pyproject.toml metadata."""
+"""codehygiene v0.8.0 — Periodic 12-hour release check against pyproject.toml metadata."""
 
 from __future__ import annotations
 
@@ -30,7 +30,12 @@ FETCH_TIMEOUT_SEC = 0.6
 JOIN_TIMEOUT_SEC = 0.35
 
 _OPT_OUT_FALSE = frozenset({"", "0", "false", "no", "off"})
-_DISABLE_ENV_VARS = ("CODEHYGIENE_NO_UPDATE_CHECK", "CI", "PYTEST_CURRENT_TEST")
+_DISABLE_ENV_VARS = (
+    "CODEHYGIENE_NO_UPDATE_CHECK",
+    "CI",
+    "PYTEST_CURRENT_TEST",
+    "PRE_COMMIT",
+)
 _PLATFORM_CACHE_ROOTS = {
     "win32": ("LOCALAPPDATA", ("AppData", "Local")),
     "darwin": ("", ("Library", "Caches")),

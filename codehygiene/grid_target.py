@@ -1,4 +1,4 @@
-"""codehygiene v0.7.0 — Target byte-grid projection and slice renderer.
+"""codehygiene v0.8.0 — Target byte-grid projection and slice renderer.
 
 Projects a flagged `(L x 128)` byte grid `G` onto a `_forward`-verified green grid `G*`. Every
 rewritten row is rebuilt from the file's own rows (their bytes, indents, brackets and code cells);
@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-# Block 0 per-cell channel indices synchronized with compile.py (N_HC = 68)
+# Block 0 per-cell channel indices synchronized with compile.py (N_HC = 77)
 _HC_COMM = 1
 _HC_STR = 46
 _WINDOW_PAD = 36
@@ -204,6 +204,26 @@ def _span_sim(
     return total / slen
 
 
+def _next_clone_peer(
+    grid: np.ndarray,
+    sk_code: np.ndarray,
+    sk_skel: np.ndarray,
+    lo: int,
+    cur: int,
+    slen: int,
+    peers: list[tuple[int, int]],
+) -> tuple[tuple[int, int] | None, int]:
+    overlaps = any(abs(cur - pa) < slen for pa, _ in peers)
+    if overlaps or _span_sim(grid, sk_code, sk_skel, lo, cur, slen) < 0.55:
+        return None, cur + 1
+    nearby = [
+        c for c in range(cur, min(cur + 3, len(grid) - slen + 1))
+        if not any(abs(c - pa) < slen for pa, _ in peers)
+    ]
+    best = max(nearby, key=lambda c: _span_sim(grid, sk_code, sk_skel, lo, c, slen))
+    return (best, best + slen - 1), best + slen
+
+
 def _grow_clone_peers(
     grid: np.ndarray, sk_code: np.ndarray, sk_skel: np.ndarray, seed_row: int
 ) -> tuple[int, list[tuple[int, int]]]:
@@ -220,18 +240,9 @@ def _grow_clone_peers(
     peers = [(lo, hi)]
     cur = 0
     while cur <= len(grid) - slen:
-        overlaps = any(abs(cur - pa) < slen for pa, _ in peers)
-        if not overlaps and _span_sim(grid, sk_code, sk_skel, lo, cur, slen) >= 0.55:
-            # Take the best-aligned start among the next few rows, not the first one past the bar.
-            nearby = [
-                c for c in range(cur, min(cur + 3, len(grid) - slen + 1))
-                if not any(abs(c - pa) < slen for pa, _ in peers)
-            ]
-            cur = max(nearby, key=lambda c: _span_sim(grid, sk_code, sk_skel, lo, c, slen))
-            peers.append((cur, cur + slen - 1))
-            cur += slen
-        else:
-            cur += 1
+        found, cur = _next_clone_peer(grid, sk_code, sk_skel, lo, cur, slen, peers)
+        if found is not None:
+            peers.append(found)
     return (lo, sorted(peers)) if len(peers) >= 2 else (0, [])
 
 
@@ -401,21 +412,25 @@ def _open_row(lines: _Lines, row: int) -> int:
     return 0
 
 
+def _step_enclosing(lines: _Lines, row: int, cur: int) -> tuple[tuple[int, int] | None, int, int]:
+    if not (lines.opens_block(row) and lines.indent(row) < cur):
+        return None, cur, row - 1
+    head = row
+    prev = next((r for r in range(row - 1, -1, -1) if not lines.blank(r)), -1)
+    if lines.text[row].strip()[:1] == b"{" and prev >= 0 and lines.indent(prev) == lines.indent(row):
+        head = prev
+    first = _open_row(lines, head)
+    return (first, row), lines.indent(first), first - 1
+
+
 def _enclosing(lines: _Lines, start: int) -> list[tuple[int, int]]:
     """First and last row of each block header around `start`, innermost first."""
     blocks: list[tuple[int, int]] = []
     cur, row = lines.indent(start), start - 1
     while row >= 0 and cur > 0:
-        if lines.opens_block(row) and lines.indent(row) < cur:
-            head = row
-            prev = next((r for r in range(row - 1, -1, -1) if not lines.blank(r)), -1)
-            if lines.text[row].strip()[:1] == b"{" and prev >= 0 and lines.indent(prev) == lines.indent(row):
-                head = prev
-            first = _open_row(lines, head)
-            blocks.append((first, row))
-            cur, row = lines.indent(first), first - 1
-        else:
-            row -= 1
+        span, cur, row = _step_enclosing(lines, row, cur)
+        if span is not None:
+            blocks.append(span)
     return blocks
 
 
@@ -1928,7 +1943,7 @@ def _silhouette_row(row: np.ndarray, line_num: int, arrow_src: str) -> str:
         b0 = int(row[col])
         b1 = int(row[col + 1]) if col + 1 < rlen else 32
         pair = (b0, b1)
-        if b0 == 32 and b1 == 32:
+        if b0 <= 32 and b1 <= 32:
             glyphs.append(" ")
         elif any(32 < x < 127 and chr(x) in "{}()[]" for x in pair):
             glyphs.append(next(chr(x) for x in pair if 32 < x < 127 and chr(x) in "{}()[]"))
