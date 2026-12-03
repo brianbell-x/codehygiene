@@ -63,6 +63,10 @@ Each `■` is two bytes of code, and `<-N` marks the source line a row came from
 
 Bugs, type errors, and security issues are out of scope. Newly written or changed code is the intended target, not whole legacy repositories.
 
+## Agent hooks
+
+`codehygiene` is designed to run automatically inside any coding-agent harness's post-edit lifecycle hook: silent on clean files, non-code files, and tool errors, and scoped to touched line ranges on partial edits so legacy files stay quiet. See [`codehygiene/SKILL.md`](codehygiene/SKILL.md#harness-hook-setup-harness-agnostic) for the harness-agnostic hook blueprint; when invoked manually through the skill outside a hook, agents also offer to wire it up for the active harness.
+
 ## Python and JavaScript
 
 ```python

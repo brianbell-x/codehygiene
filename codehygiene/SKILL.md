@@ -12,7 +12,7 @@ Passing tests, typecheckers, and formatters (`ruff`, `eslint`, `prettier`, `rust
 
 - **Early preview & benchmark collection:** `codehygiene` is an evolving preview; circuit thresholds continue to be calibrated, and edge cases can occur. Real-world review and issue reports directly guide circuit improvements.
 - **Zero-vocabulary byte-grid geometry:** No tokenizer, AST parser, or English word table is used. Identifier spelling (`*_old`, `*Manager`, math symbols) and domain exception semantics are intentionally ignored; only indentation contour, horizontal expression density, vertical stanza pacing, punctuation skeletons, and cross-line bit similarity are measured.
-- **Step 1 toward harness hooks (not a long-term skill):** Deterministic execution inside an agent harness (`PostToolUse`, `Stop`, or lint hooks) is the long-term target. Shipping this skill collects real-world feedback and benchmark cases toward zero-token harness hooks.
+- **Deterministic harness hooks preferred over manual skill runs:** Running `codehygiene` inside an agent harness's post-edit lifecycle hook gives zero-token-on-clean checks automatically. Shipping this skill covers manual runs, hook setup across harnesses, and real-world benchmark feedback.
 - **Scope to touched diffs:** Running skill-driven refactor loops across large repositories or legacy modules wastes tokens. Keep checks scoped to small touched diffs, and warn the user before attempting broad sweeps (offer a read-only `--json` check on 1–2 target files instead).
 
 ## Run It
@@ -60,6 +60,26 @@ Supported extensions (`20+` languages): `.py`, `.pyi`, `.ts`, `.tsx`, `.mts`, `.
 5. **Ask for review & issue feedback:**
    - Summarize `codehygiene`-motivated refactors in one short note for user review.
    - Whenever an edit is skipped or disliked by the user, keep or restore the preferred code immediately, note that `codehygiene` is an early preview collecting real-world cases, and ask whether an issue should be opened on `brianbell-x/codehygiene`.
+6. **Offer hook setup when run manually outside hooks:**
+   - Whenever `codehygiene` is invoked manually through this skill rather than firing automatically from a harness hook, offer once per session at the end of the turn (without nagging) to wire it up as a deterministic post-edit hook in the user's current harness so future edits get automatic, zero-token-on-clean checks.
+   - If the user accepts, inspect the active harness's own lifecycle-hook documentation and configuration format rather than assuming a specific tool schema, then implement a thin wrapper following **Harness Hook Setup** below.
+
+## Harness Hook Setup (Harness-Agnostic)
+
+Use this blueprint when configuring `codehygiene` in any coding-agent harness that supports lifecycle hooks:
+
+- **Trigger:** Attach a post-tool / post-edit hook to the harness's file-write and file-edit tools. On harnesses that only support turn-end hooks, scope checks to git-modified files and guard against infinite retry loops.
+- **Fast-path skips (before importing `numpy` / `codehygiene`):** Exit immediately with the harness's silent no-op output when:
+  - the tool call returned an error (never overwrite or mask a tool error),
+  - the file extension is outside the supported code set,
+  - the path is inside scratch, artifact, VCS, dependency, or build directories (`.git`, `node_modules`, `.venv`, `dist`, `build`, `target`, `.agent-notes`, etc.), or
+  - the file is empty or oversized (for example, `> 250 KB` minified or generated bundles).
+- **Touched-line scoping:**
+  - Full-file write or creation: evaluate all squiggles in the file.
+  - Partial edit or patch: intersect squiggles with the edited line span (`±4` lines of context), derived from the edit tool's replacement text or line-range arguments, falling back to `git diff -U0 -- <file>` for pure deletions. Scoping prevents pre-existing clutter in legacy files from firing on unrelated edits.
+- **Silent on clean edits:** Return the harness's empty / no-op response when zero touched lines are flagged so clean edits add zero tokens to context.
+- **Actionable diagnostics when flagged:** Score via `codehygiene.score(src, threshold=0.55)` and project a target shape via `codehygiene.project_target_grid(src, threshold=0.55)` (or invoke `python3 "<SKILL_DIR>" <file> --check --no-color --no-update-check` for a simple CLI hook). Surface the score delta, flagged lines with `[kind]`, a capped `target:` silhouette, and a short reminder to fix genuine structural clutter while skipping false positives or project-idiom conflicts using the harness's native feedback mechanism (such as appending to the edit tool's result or injecting a context message).
+- **Runtime hygiene & verification:** Skip network checks (`--no-update-check` or direct Python import with `<SKILL_DIR>` fallback), set a bounded hook timeout (for example, `15 s`), allow threshold overrides via environment variable (`CODEHYGIENE_HOOK_THRESHOLD`, default `0.55`), and keep the hook easily toggleable in the harness config. Verify with unit tests (clean write, dirty write, clean edit inside a legacy dirty file, dirty edit, tool-error passthrough, non-code skip) and one live edit in a fresh session.
 
 ## Opening Feedback Issues
 

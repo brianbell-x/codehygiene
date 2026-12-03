@@ -10,16 +10,18 @@
    ```bash
    uvx --from git+https://github.com/brianbell-x/codehygiene codehygiene path/to/changed_files --check
    ```
-2. **Gate touched files in real time over large sweeps:**
+2. **Prefer deterministic post-edit harness hooks over manual skill loops:**
+   Wire `codehygiene` into the active agent harness's post-edit lifecycle hook (matching file write/edit tools) using the harness-agnostic blueprint in `codehygiene/SKILL.md`: exit silently on tool errors, unsupported extensions, ignored directories, and clean edits; scope partial edits to touched line ranges (`±4` lines, with `git diff -U0` fallback); and surface the score delta, flagged `[kind]` lines, and `target:` silhouette only when touched lines are flagged. When running `codehygiene` manually via the skill outside an active hook, offer once per session to set up a post-edit hook for the current harness.
+3. **Gate touched files in real time over large sweeps:**
    ```bash
    codehygiene path/to/changed_files --check --no-color
    ```
    Exit code `0` indicates zero squiggles at or above `--threshold` (default `0.55`); exit code `1` indicates at least one squiggle requires review. Formatters and syntax linters (`prettier`, `eslint`, `ruff`, `rustfmt`, `gofmt`) check surface formatting and AST rules, whereas `codehygiene` measures zero-vocabulary 2D byte-grid geometry (`deep_nesting`, `dense_line`, `cramped_layout`, `duplicate_block`, `repetitive_structure`, `comment_echo`) without identifier-spelling or domain-exception bias. On large existing codebases, scope checks to newly written or modified diffs rather than sweeping legacy repositories.
-3. **Consume structured diagnostics:**
+4. **Consume structured diagnostics:**
    Pass `--json` to parse `score` (`[0, 1]`) and `squiggles` (`line`, `col_start`, `col_end`, `probability`, `kind`, `message`), plus `target_score` and `target_grid` when a cleaner grid is found (and `pack_scores` when `--pack` or `--weights` is active). Passing a single named file or `stdin` emits one JSON object, whereas passing a directory, glob, or multiple paths emits a `{path: Result}` map (`{}` when every path is skipped).
-4. **Shape RL coding rewards:**
+5. **Shape RL coding rewards:**
    Call `codehygiene.rl_reward(code, tests_passed=passed, weight=0.25)` inside test-gated GRPO / PPO / verifier environments. Functional test failure always yields `0.0`, and active squiggles damp the hygiene bonus via telescopic span weighting so helper or docstring padding cannot inflate rewards.
-5. **Show visual HTML byte-grid diffs and performance after making changes:**
+6. **Show visual HTML byte-grid diffs and performance after making changes:**
    After refactoring source files or modifying circuits, run `python3 .agent-notes/bit-grid-demo/build_demo.py` to regenerate self-contained interactive HTML views showing side-by-side `(L × 128)` byte-grid silhouettes, Before vs. After code diffs (with squiggle underlines and score deltas), and Two-Tier benchmark metrics.
 
 ## Modifying or Porting This Repository
